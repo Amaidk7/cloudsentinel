@@ -1,0 +1,281 @@
+// CloudSentinel database schema (PostgreSQL, Prisma 7).
+// Every tenant-owned table carries organizationId.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  ANALYST
+  DEVELOPER
+  VIEWER
+}
+
+enum AccountMode {
+  SIMULATED
+  REAL_READONLY
+}
+
+enum Severity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum FindingStatus {
+  OPEN
+  ACKNOWLEDGED
+  IN_PROGRESS
+  RESOLVED
+  REOPENED
+  ACCEPTED_RISK
+}
+
+enum ScanStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  PARTIAL
+  FAILED
+  CANCELLED
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+}
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  memberships      Membership[]
+  cloudAccounts    CloudAccount[]
+  cloudResources   CloudResource[]
+  scanJobs         ScanJob[]
+  findings         Finding[]
+  remediationTasks RemediationTask[]
+  comments         Comment[]
+  auditLogs        AuditLog[]
+
+  @@map("organizations")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String?  @map("password_hash")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  memberships      Membership[]
+  findingHistory   FindingHistory[]
+  assignedTasks    RemediationTask[]
+  comments         Comment[]
+  auditLogs        AuditLog[]
+
+  @@map("users")
+}
+
+model Membership {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  userId         String   @map("user_id")
+  role           Role
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, userId])
+  @@map("memberships")
+}
+
+model CloudAccount {
+  id                 String      @id @default(cuid())
+  organizationId     String      @map("organization_id")
+  provider           String      @default("aws")
+  displayName        String      @map("display_name")
+  externalAccountRef String      @map("external_account_ref")
+  mode               AccountMode @default(SIMULATED)
+  createdAt          DateTime    @default(now()) @map("created_at")
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  resources    CloudResource[]
+  scanJobs     ScanJob[]
+  findings     Finding[]
+
+  @@index([organizationId])
+  @@map("cloud_accounts")
+}
+
+model CloudResource {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  cloudAccountId String   @map("cloud_account_id")
+  resourceType   String   @map("resource_type")
+  resourceKey    String   @map("resource_key")
+  region         String
+  configJson     Json     @map("config_json")
+  fingerprint    String
+  lastSeenAt     DateTime @map("last_seen_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  cloudAccount CloudAccount @relation(fields: [cloudAccountId], references: [id], onDelete: Restrict)
+  findings     Finding[]
+
+  @@unique([cloudAccountId, resourceType, resourceKey])
+  @@index([cloudAccountId, lastSeenAt])
+  @@map("cloud_resources")
+}
+
+model SecurityRule {
+  id             String   @id @default(cuid())
+  ruleKey        String   @map("rule_key")
+  version        Int
+  title          String
+  severity       Severity
+  enabled        Boolean  @default(true)
+  definitionJson Json     @map("definition_json")
+
+  @@unique([ruleKey, version])
+  @@map("security_rules")
+}
+
+model ScanJob {
+  id             String     @id @default(cuid())
+  organizationId String     @map("organization_id")
+  cloudAccountId String     @map("cloud_account_id")
+  status         ScanStatus @default(QUEUED)
+  startedAt      DateTime?  @map("started_at")
+  finishedAt     DateTime?  @map("finished_at")
+  progress       Int        @default(0)
+  errorSummary   String?    @map("error_summary")
+  createdAt      DateTime   @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  cloudAccount CloudAccount @relation(fields: [cloudAccountId], references: [id], onDelete: Restrict)
+  events       ScanEvent[]
+
+  @@index([organizationId, status])
+  @@map("scan_jobs")
+}
+
+model ScanEvent {
+  id          String   @id @default(cuid())
+  scanJobId   String   @map("scan_job_id")
+  eventKey    String   @map("event_key")
+  payloadJson Json     @map("payload_json")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  scanJob ScanJob @relation(fields: [scanJobId], references: [id], onDelete: Cascade)
+
+  @@index([scanJobId, createdAt])
+  @@map("scan_events")
+}
+
+model Finding {
+  id               String        @id @default(cuid())
+  organizationId   String        @map("organization_id")
+  cloudAccountId   String        @map("cloud_account_id")
+  resourceId       String        @map("resource_id")
+  ruleKey          String        @map("rule_key")
+  ruleVersion      Int           @map("rule_version")
+  fingerprint      String
+  title            String
+  severity         Severity
+  status           FindingStatus @default(OPEN)
+  evidenceJson     Json          @map("evidence_json")
+  recurrenceCount  Int           @default(0) @map("recurrence_count")
+  firstSeenAt      DateTime      @map("first_seen_at")
+  lastSeenAt       DateTime      @map("last_seen_at")
+  resolvedAt       DateTime?     @map("resolved_at")
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  cloudAccount CloudAccount      @relation(fields: [cloudAccountId], references: [id], onDelete: Restrict)
+  resource     CloudResource     @relation(fields: [resourceId], references: [id], onDelete: Restrict)
+  history      FindingHistory[]
+  tasks        RemediationTask[]
+  comments     Comment[]
+
+  // One row per account + rule + resource. A recurrence REOPENS this row.
+  @@unique([cloudAccountId, fingerprint])
+  @@index([organizationId, status])
+  @@index([organizationId, severity])
+  @@map("findings")
+}
+
+model FindingHistory {
+  id         String         @id @default(cuid())
+  findingId  String         @map("finding_id")
+  fromStatus FindingStatus? @map("from_status")
+  toStatus   FindingStatus  @map("to_status")
+  actorId    String?        @map("actor_id")
+  note       String?
+  createdAt  DateTime       @default(now()) @map("created_at")
+
+  finding Finding @relation(fields: [findingId], references: [id], onDelete: Restrict)
+  actor   User?   @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([findingId, createdAt])
+  @@map("finding_history")
+}
+
+model RemediationTask {
+  id             String     @id @default(cuid())
+  organizationId String     @map("organization_id")
+  findingId      String     @map("finding_id")
+  assigneeId     String?    @map("assignee_id")
+  status         TaskStatus @default(TODO)
+  dueAt          DateTime?  @map("due_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  finding      Finding      @relation(fields: [findingId], references: [id], onDelete: Restrict)
+  assignee     User?        @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, status])
+  @@map("remediation_tasks")
+}
+
+model Comment {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  findingId      String   @map("finding_id")
+  authorId       String   @map("author_id")
+  body           String
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  finding      Finding      @relation(fields: [findingId], references: [id], onDelete: Restrict)
+  author       User         @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([findingId, createdAt])
+  @@map("comments")
+}
+
+model AuditLog {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  actorId        String?  @map("actor_id")
+  action         String
+  targetType     String   @map("target_type")
+  targetId       String   @map("target_id")
+  metadataJson   Json     @map("metadata_json")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  actor        User?        @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, createdAt])
+  @@map("audit_logs")
+}

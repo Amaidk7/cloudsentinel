@@ -1,0 +1,2 @@
+# Stage 1-2 needs only pytest. boto3/moto/redis are added in later stages.
+pytest>=8.0
