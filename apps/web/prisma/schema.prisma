@@ -127,6 +127,7 @@ model CloudResource {
   resourceKey    String   @map("resource_key")
   region         String
   configJson     Json     @map("config_json")
+  tagsJson       Json     @default("{}") @map("tags_json")
   fingerprint    String
   lastSeenAt     DateTime @map("last_seen_at")
 

@@ -32,6 +32,10 @@ cd ../web
 cp ../../.env.example .env
 npx prisma migrate dev --name init
 npm run dev        # http://localhost:3417
+
+# 4. Stage 3: fake AWS inventory
+cd ../scanner && python scripts/export_inventory.py
+cd ../web && npx prisma migrate dev --name add_resource_tags && npm run db:seed
 ```
 
 ## Stages

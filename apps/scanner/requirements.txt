@@ -1,2 +1,3 @@
-# Stage 1-2 needs only pytest. boto3/moto/redis are added in later stages.
 pytest>=8.0
+boto3>=1.34
+moto[s3,iam,ec2,rds,cloudtrail]>=5.0

@@ -1,0 +1,222 @@
+{
+  "accountRef": "demo-123456789012",
+  "complete": true,
+  "errors": {},
+  "region": "us-east-1",
+  "resources": [
+    {
+      "config": {
+        "Trails": []
+      },
+      "fingerprint": "b0715e9f8a77b13423a083cd638c194732915c4a892bd64cbac2e38a4e158ee6",
+      "key": "demo-123456789012",
+      "region": "us-east-1",
+      "tags": {},
+      "type": "AWS::Account"
+    },
+    {
+      "config": {
+        "Description": "synthetic: SSH from private range",
+        "GroupName": "demo-restricted-sg",
+        "IpPermissions": [
+          {
+            "FromPort": 22,
+            "IpProtocol": "tcp",
+            "IpRanges": [
+              {
+                "CidrIp": "10.0.0.0/8"
+              }
+            ],
+            "Ipv6Ranges": [],
+            "PrefixListIds": [],
+            "ToPort": 22,
+            "UserIdGroupPairs": []
+          }
+        ]
+      },
+      "fingerprint": "806c0f77b24acd2dac6827b66721e00e93cde7a550d899bee3a67b7fcedbaac3",
+      "key": "sg-12d410f9c390e39fb",
+      "region": "us-east-1",
+      "tags": {},
+      "type": "AWS::EC2::SecurityGroup"
+    },
+    {
+      "config": {
+        "Description": "synthetic: SSH open to world",
+        "GroupName": "demo-open-sg",
+        "IpPermissions": [
+          {
+            "FromPort": 22,
+            "IpProtocol": "tcp",
+            "IpRanges": [
+              {
+                "CidrIp": "0.0.0.0/0"
+              }
+            ],
+            "Ipv6Ranges": [],
+            "PrefixListIds": [],
+            "ToPort": 22,
+            "UserIdGroupPairs": []
+          }
+        ]
+      },
+      "fingerprint": "31fc7db49d8175b05c3416998811835d872f51699ae5174affd6f1c2dd891ea9",
+      "key": "sg-945ad41a5950fef61",
+      "region": "us-east-1",
+      "tags": {},
+      "type": "AWS::EC2::SecurityGroup"
+    },
+    {
+      "config": {
+        "Description": "default VPC security group",
+        "GroupName": "default",
+        "IpPermissions": []
+      },
+      "fingerprint": "3998415ac04c321ef2b220bf65214ede1eea244a134437666a4d033b13b1e358",
+      "key": "sg-edb67b41d11eb9e1a",
+      "region": "us-east-1",
+      "tags": {},
+      "type": "AWS::EC2::SecurityGroup"
+    },
+    {
+      "config": {
+        "Encrypted": false,
+        "Size": 8,
+        "VolumeType": "gp2"
+      },
+      "fingerprint": "342281538817d1381100623049ea19f484a24556b77c2acf0268872aa27eb8b8",
+      "key": "vol-75887914b8f8b87f0",
+      "region": "us-east-1",
+      "tags": {},
+      "type": "AWS::EC2::Volume"
+    },
+    {
+      "config": {
+        "Encrypted": true,
+        "Size": 8,
+        "VolumeType": "gp2"
+      },
+      "fingerprint": "9fcf2eed905432aa56b22832249929011452be246da7f4219bf8d12be1dba851",
+      "key": "vol-aae60a73f77d5ce76",
+      "region": "us-east-1",
+      "tags": {},
+      "type": "AWS::EC2::Volume"
+    },
+    {
+      "config": {
+        "Arn": "arn:aws:iam::123456789012:policy/demo-admin-policy",
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": "*",
+              "Effect": "Allow",
+              "Resource": "*"
+            }
+          ],
+          "Version": "2012-10-17"
+        }
+      },
+      "fingerprint": "5563fe8c9fb1573ef4696f45cc9aebaa7c7357794f4cb654cd095e45aae4478c",
+      "key": "demo-admin-policy",
+      "region": "global",
+      "tags": {},
+      "type": "AWS::IAM::Policy"
+    },
+    {
+      "config": {
+        "Arn": "arn:aws:iam::123456789012:policy/demo-narrow-policy",
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "s3:GetObject"
+              ],
+              "Effect": "Allow",
+              "Resource": "arn:aws:s3:::demo-safe-assets/*"
+            }
+          ],
+          "Version": "2012-10-17"
+        }
+      },
+      "fingerprint": "f5895325bd5e918f076bc6e92a7274673d47c13293156ca9af032f93f7ded52e",
+      "key": "demo-narrow-policy",
+      "region": "global",
+      "tags": {},
+      "type": "AWS::IAM::Policy"
+    },
+    {
+      "config": {
+        "MFAEnabled": false
+      },
+      "fingerprint": "d8337884066786735c78ce267b4c2c7379ab9661e3d5e189779abd083358dba0",
+      "key": "demo-dev-user",
+      "region": "global",
+      "tags": {},
+      "type": "AWS::IAM::User"
+    },
+    {
+      "config": {
+        "BackupRetentionPeriod": 1,
+        "DBInstanceClass": "db.t3.micro",
+        "Engine": "postgres",
+        "PubliclyAccessible": true,
+        "StorageEncrypted": false
+      },
+      "fingerprint": "dcc049bc29db4fd87af889222477c6ea545461d315a089d21a38ff3de4c57940",
+      "key": "demo-db",
+      "region": "us-east-1",
+      "tags": {},
+      "type": "AWS::RDS::DBInstance"
+    },
+    {
+      "config": {
+        "Logging": {},
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": false,
+          "BlockPublicPolicy": false,
+          "IgnorePublicAcls": false,
+          "RestrictPublicBuckets": false
+        },
+        "ServerSideEncryptionConfiguration": null,
+        "Versioning": {}
+      },
+      "fingerprint": "d21c2706f5581acd8eb27e5b6de3f3f2d65f34a19d5ad65ab616882768e8530a",
+      "key": "demo-customer-records",
+      "region": "us-east-1",
+      "tags": {
+        "data": "synthetic",
+        "env": "production"
+      },
+      "type": "AWS::S3::Bucket"
+    },
+    {
+      "config": {
+        "Logging": {},
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "BlockPublicPolicy": true,
+          "IgnorePublicAcls": true,
+          "RestrictPublicBuckets": true
+        },
+        "ServerSideEncryptionConfiguration": {
+          "Rules": [
+            {
+              "ApplyServerSideEncryptionByDefault": {
+                "SSEAlgorithm": "AES256"
+              },
+              "BucketKeyEnabled": false
+            }
+          ]
+        },
+        "Versioning": {
+          "Status": "Enabled"
+        }
+      },
+      "fingerprint": "3bdde57f7a6147407b5f09a0ab4872fe84e62a9ba751e6c695f9cd44dbc8a5f5",
+      "key": "demo-safe-assets",
+      "region": "us-east-1",
+      "tags": {},
+      "type": "AWS::S3::Bucket"
+    }
+  ]
+}

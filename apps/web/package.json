@@ -6,7 +6,8 @@
     "dev": "next dev -p 3417",
     "build": "next build",
     "start": "next start -p 3417",
-    "lint": "eslint"
+    "lint": "eslint",
+    "db:seed": "prisma db seed"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",
