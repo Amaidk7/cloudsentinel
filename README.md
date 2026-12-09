@@ -52,3 +52,19 @@ cd ../web && npx prisma migrate dev --name add_resource_tags && npm run db:seed
 10. Docs, screenshots, demo video
 
 Everything here is synthetic demo data. Not a certified security product.
+
+## Stage 4: login, roles, tenant isolation
+
+```bash
+cd apps/web
+npm install next-auth@beta bcryptjs zod
+npm install -D vitest
+npm run db:seed          # creates 2 organizations + 4 demo users
+npm run test             # fast tests (no database needed)
+npm run test:db:setup    # creates cloudsentinel_test and migrates it
+npm run test             # now also runs the cross-tenant tests
+```
+
+Demo users (password for all: `demo-password-123`, fake, local only):
+`demo@` OWNER, `analyst@` ANALYST, `viewer@` VIEWER (Demo Organization) and `other@` OWNER (Other Company),
+all `@cloudsentinel.local`.

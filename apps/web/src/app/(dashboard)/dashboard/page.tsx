@@ -1,10 +1,25 @@
+
 import Link from "next/link";
+import { Suspense } from "react";
+import { io } from "next/cache";
+import { requirePageContext } from "@/lib/auth/context";
 import DemoBadge from "@/components/DemoBadge";
 import PostureBar from "@/components/PostureBar";
 import SeverityBadge from "@/components/SeverityBadge";
 import { countBySeverity, demoFindings, demoScans, OPEN_STATUSES } from "@/lib/demo-data";
 
 export default function OverviewPage() {
+  return (
+    <Suspense fallback={<p>Loading overview...</p>}>
+      <OverviewContent />
+    </Suspense>
+  );
+}
+
+async function OverviewContent() {
+  await io();
+  await requirePageContext("dashboard:read");
+
   const counts = countBySeverity(demoFindings);
   const topRisks = demoFindings
     .filter((f) => OPEN_STATUSES.includes(f.status) && f.severity === "CRITICAL")

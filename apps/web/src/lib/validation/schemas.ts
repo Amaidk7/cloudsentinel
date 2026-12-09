@@ -1,0 +1,28 @@
+import { z } from "zod";
+import { ROLES } from "@/lib/permissions";
+
+const email = z.string().trim().toLowerCase().email().max(254);
+const password = z.string().min(10, "Use at least 10 characters").max(128);
+
+export const loginSchema = z.object({ email, password: z.string().min(1).max(128) });
+
+export const signupSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  orgName: z.string().trim().min(2).max(100),
+  email,
+  password,
+});
+
+export const addMemberSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  email,
+  password,
+  role: z.enum(ROLES),
+});
+
+export const paginationSchema = z.object({
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(10),
+});
+
+export const createAccountSchema = z.object({ kind: z.literal("DEMO") });

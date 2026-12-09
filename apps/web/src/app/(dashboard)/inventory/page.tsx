@@ -1,15 +1,28 @@
+
 import Link from "next/link";
+import { Suspense } from "react";
+import { io } from "next/cache";
 import DemoBadge from "@/components/DemoBadge";
 import { prisma } from "@/lib/db";
-import { getDemoOrganizationId } from "@/lib/demo-org";
+import { requirePageContext } from "@/lib/auth/context";
 import { RESOURCE_TYPES, resourceTypeLabel } from "@/lib/resource-types";
-
 
 const PAGE_SIZE = 10;
 
 type Params = { q?: string; type?: string; page?: string };
 
-export default async function InventoryPage({ searchParams }: { searchParams: Promise<Params> }) {
+export default function InventoryPage({ searchParams }: { searchParams: Promise<Params> }) {
+  return (
+    <Suspense fallback={<p>Loading inventory...</p>}>
+      <InventoryContent searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function InventoryContent({ searchParams }: { searchParams: Promise<Params> }) {
+  await io();
+
+  const ctx = await requirePageContext("inventory:read");
   const sp = await searchParams;
   const page = Math.max(1, Number.parseInt(sp.page ?? "1", 10) || 1);
   const type = RESOURCE_TYPES.find((t) => t.value === sp.type)?.value;
@@ -20,7 +33,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   let state: "ok" | "empty-db" | "error" = "ok";
 
   try {
-    const organizationId = await getDemoOrganizationId();
+    const organizationId: string | null = ctx.organizationId;
     if (!organizationId) {
       state = "empty-db";
     } else {
@@ -87,7 +100,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
       )}
       {state === "empty-db" && (
         <p className="rounded-lg border border-line bg-surface p-4 text-sm">
-          No data yet. Run <code className="font-mono">npm run db:seed</code> in apps/web.
+          No data yet. Add the demo account on the Cloud accounts page.
         </p>
       )}
 

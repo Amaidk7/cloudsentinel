@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { requirePageContext } from "@/lib/auth/context";
+import { can } from "@/lib/permissions";
 import SeverityBadge from "@/components/SeverityBadge";
 import StatusBadge from "@/components/StatusBadge";
 import { demoFindings, SEVERITIES, type Severity } from "@/lib/demo-data";
@@ -8,6 +11,10 @@ export default async function FindingsPage({
 }: {
   searchParams: Promise<{ severity?: string }>;
 }) {
+  const ctx = await requirePageContext();
+  if (!can(ctx.role, "findings:read") && !can(ctx.role, "findings:read_assigned")) {
+    redirect("/forbidden");
+  }
   const { severity } = await searchParams;
   const active = SEVERITIES.includes(severity as Severity) ? (severity as Severity) : undefined;
   const rows = active ? demoFindings.filter((f) => f.severity === active) : demoFindings;
