@@ -164,6 +164,14 @@ model ScanJob {
   errorSummary   String?    @map("error_summary")
   createdAt      DateTime   @default(now()) @map("created_at")
 
+  scanMode        String    @default("FULL") @map("scan_mode")
+  region          String    @default("us-east-1")
+  attempts        Int       @default(0)
+  requestedById   String?   @map("requested_by_id")
+  heartbeatAt     DateTime? @map("heartbeat_at")
+  cancelRequested Boolean   @default(false) @map("cancel_requested")
+  resourcesSeen   Int       @default(0) @map("resources_seen")
+
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   cloudAccount CloudAccount @relation(fields: [cloudAccountId], references: [id], onDelete: Restrict)
   events       ScanEvent[]

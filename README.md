@@ -68,3 +68,18 @@ npm run test             # now also runs the cross-tenant tests
 Demo users (password for all: `demo-password-123`, fake, local only):
 `demo@` OWNER, `analyst@` ANALYST, `viewer@` VIEWER (Demo Organization) and `other@` OWNER (Other Company),
 all `@cloudsentinel.local`.
+
+## Stage 5: scans, Redis queue and the Python worker
+
+Open **three** terminals:
+
+```bash
+# 1) infrastructure (once)       docker compose up -d
+# 2) web app        (apps/web)   npm run dev
+# 3) worker         (apps/scanner, virtual env active)
+pip install -r requirements.txt
+python -m cloudsentinel.worker
+```
+
+Then in the browser: Cloud accounts -> **Start scan**. Watch the progress page.
+Peek into Redis: `python scripts/queue_status.py` (in apps/scanner).

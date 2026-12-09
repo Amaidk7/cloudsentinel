@@ -1,0 +1,116 @@
+"""The scan pipeline. Talks only to a JobStore, so it can be tested without a database."""
+from __future__ import annotations
+
+import random
+from typing import Any, Callable, Optional
+
+from ..adapters.provider_interface import InventoryResult
+from ..engine import evaluate_resources
+from ..rules import FAIL, UNKNOWN
+from .jlog import log
+from .models import (
+    CANCELLED, FAILED, PARTIAL, SUCCEEDED, JobStore, PermanentScanError, RunResult,
+)
+
+InventoryLoader = Callable[[str, str], InventoryResult]
+
+
+def backoff_seconds(attempt: int, rand: Callable[[], float] = random.random) -> float:
+    """Exponential backoff with jitter: ~2s, ~4s, ~8s ... capped at 30s."""
+    return min(30.0, float(2 ** attempt)) + rand()
+
+
+def run_scan(
+    store: JobStore,
+    scan_id: str,
+    *,
+    inventory_loader: InventoryLoader,
+    max_attempts: int = 3,
+) -> RunResult:
+    # Atomic claim: only ONE worker can move QUEUED -> RUNNING. A duplicate queue message
+    # (replay, crash recovery) finds the job already claimed and does nothing.
+    job = store.claim(scan_id)
+    if job is None:
+        return RunResult("skipped", reason="not queued")
+
+    log("scan_claimed", scan_id=job.id, organization_id=job.organization_id, attempt=job.attempts)
+
+    def cancelled() -> bool:
+        if store.is_cancel_requested(scan_id):
+            store.add_event(scan_id, "cancelled", {})
+            store.finish(scan_id, CANCELLED)
+            log("scan_cancelled", scan_id=scan_id)
+            return True
+        return False
+
+    try:
+        # The job row says which organization it belongs to; the account must belong to it too.
+        account = store.get_account(job.organization_id, job.cloud_account_id)
+        if account is None:
+            raise PermanentScanError("Cloud account not found in this organization.")
+        if account.mode != "SIMULATED":
+            raise PermanentScanError("Only simulated accounts can be scanned in this version.")
+
+        store.set_progress(scan_id, 10)
+        store.add_event(scan_id, "inventory_started", {"region": job.region, "attempt": job.attempts})
+        if cancelled():
+            return RunResult("cancelled")
+
+        inventory = inventory_loader(account.external_ref, job.region)
+        store.set_progress(scan_id, 50)
+        store.add_event(scan_id, "inventory_finished", {
+            "resources": len(inventory.resources),
+            "failed_services": sorted(inventory.errors),  # service names + error types only
+        })
+        if cancelled():
+            return RunResult("cancelled")
+
+        saved = store.save_resources(job.organization_id, job.cloud_account_id, inventory.resources)
+        store.set_progress(scan_id, 70)
+        store.add_event(scan_id, "resources_saved", {"count": saved})
+        if cancelled():
+            return RunResult("cancelled")
+
+        evaluations = evaluate_resources(
+            inventory.resources, provider="aws", account_id=account.external_ref
+        )
+        failing = [e for e in evaluations if e.result.outcome == FAIL]
+        unknown = [e for e in evaluations if e.result.outcome == UNKNOWN]
+        by_severity: dict[str, int] = {}
+        for e in failing:
+            by_severity[e.result.severity] = by_severity.get(e.result.severity, 0) + 1
+        store.set_progress(scan_id, 90)
+        store.add_event(scan_id, "rules_evaluated", {
+            "checks": len(evaluations),
+            "failing": len(failing),
+            "unknown": len(unknown),
+            "by_severity": by_severity,
+        })
+        # Stage 6 saves `failing` as findings here (dedup by fingerprint).
+
+        status = SUCCEEDED if inventory.complete else PARTIAL
+        summary = None if inventory.complete else "Some services could not be read: " + ", ".join(sorted(inventory.errors))
+        store.finish(scan_id, status, progress=100, resources_seen=saved, error_summary=summary)
+        log("scan_finished", scan_id=scan_id, status=status)
+        return RunResult("done")
+
+    except PermanentScanError as exc:
+        store.add_event(scan_id, "failed", {"reason": str(exc)})
+        store.finish(scan_id, FAILED, error_summary=str(exc))
+        log("scan_failed_permanently", scan_id=scan_id, reason=str(exc))
+        return RunResult("dead", reason=str(exc))
+
+    except Exception as exc:  # transient problem: retry a bounded number of times
+        # Only the exception TYPE is stored. Messages may contain sensitive details.
+        error_type = type(exc).__name__
+        if job.attempts < max_attempts:
+            delay = backoff_seconds(job.attempts)
+            store.requeue_for_retry(scan_id, f"Attempt {job.attempts} failed ({error_type}). Retrying.")
+            store.add_event(scan_id, "retry_scheduled", {"attempt": job.attempts, "delay_seconds": round(delay, 1)})
+            log("scan_retry", scan_id=scan_id, attempt=job.attempts, delay=round(delay, 1), error_type=error_type)
+            return RunResult("retry", retry_delay=delay, reason=error_type)
+        reason = f"Failed after {job.attempts} attempts ({error_type})."
+        store.add_event(scan_id, "dead_letter", {"attempts": job.attempts, "error_type": error_type})
+        store.finish(scan_id, FAILED, error_summary=reason)
+        log("scan_dead_letter", scan_id=scan_id, attempt=job.attempts, error_type=error_type)
+        return RunResult("dead", reason=reason)

@@ -15,3 +15,4 @@ export const forbidden = (m = "You do not have permission to do that.") => new A
 export const notFound = (m = "Not found.") => new AppError(404, "NOT_FOUND", m);
 export const conflict = (m: string) => new AppError(409, "CONFLICT", m);
 export const invalid = (m = "Invalid input.") => new AppError(422, "INVALID_INPUT", m);
+export const tooMany = (m = "Too many requests. Try again shortly.") => new AppError(429, "RATE_LIMITED", m);

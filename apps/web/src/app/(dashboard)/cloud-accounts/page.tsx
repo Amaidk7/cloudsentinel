@@ -5,6 +5,7 @@ import DemoBadge from "@/components/DemoBadge";
 import { requirePageContext } from "@/lib/auth/context";
 import { can } from "@/lib/permissions";
 import { listCloudAccounts } from "@/lib/services/accounts";
+import StartScanButton from "@/components/StartScanButton";
 import { createDemoAccountAction } from "./actions";
 
 export default function CloudAccountsPage() {
@@ -21,6 +22,7 @@ async function CloudAccountsContent() {
   const ctx = await requirePageContext("inventory:read");
   const accounts = await listCloudAccounts(ctx);
   const canManage = can(ctx.role, "accounts:manage");
+  const canScan = can(ctx.role, "scans:run");
   const hasDemo = accounts.some((a) => a.mode === "SIMULATED");
 
   return (
@@ -30,7 +32,9 @@ async function CloudAccountsContent() {
       {accounts.length === 0 && (
         <p className="max-w-xl rounded-lg border border-line bg-surface p-5 text-sm">
           No cloud account yet.{" "}
-          {canManage ? "Add the demo AWS account to explore CloudSentinel with synthetic data." : "Ask an admin to add one."}
+          {canManage
+            ? "Add the demo AWS account to explore CloudSentinel with synthetic data."
+            : "Ask an admin to add one."}
         </p>
       )}
 
@@ -41,15 +45,18 @@ async function CloudAccountsContent() {
             {a.mode === "SIMULATED" && <DemoBadge />}
           </div>
           <dl className="mt-4 grid grid-cols-2 gap-y-2 text-sm">
-            <dt className="text-muted">Provider</dt><dd className="uppercase">{a.provider}</dd>
-            <dt className="text-muted">Account reference</dt><dd className="font-mono">{a.externalAccountRef}</dd>
-            <dt className="text-muted">Resources</dt><dd>{a._count.resources}</dd>
+            <dt className="text-muted">Provider</dt>
+            <dd className="uppercase">{a.provider}</dd>
+            <dt className="text-muted">Account reference</dt>
+            <dd className="font-mono">{a.externalAccountRef}</dd>
+            <dt className="text-muted">Resources</dt>
+            <dd>{a._count.resources}</dd>
           </dl>
-          <button type="button" disabled
-            className="mt-6 cursor-not-allowed rounded-md bg-ink/30 px-4 py-2 text-sm font-medium text-white">
-            Start scan
-          </button>
-          <p className="mt-2 text-sm text-muted">Scanning is switched on in Stage 5 (background worker).</p>
+          {canScan ? (
+            <StartScanButton accountId={a.id} />
+          ) : (
+            <p className="mt-6 text-sm text-muted">Your role cannot start scans.</p>
+          )}
         </section>
       ))}
 

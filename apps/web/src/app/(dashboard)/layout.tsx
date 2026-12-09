@@ -8,7 +8,7 @@ import { can, ROLE_LABEL, type Permission } from "@/lib/permissions";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
-    <Suspense fallback={<p className="p-8">Loading dashboard...</p>}>
+    <Suspense fallback={<p>Loading...</p>}>
       <DashboardContent>{children}</DashboardContent>
     </Suspense>
   );
@@ -28,6 +28,7 @@ async function DashboardContent({ children }: { children: React.ReactNode }) {
     { href: "/dashboard", label: "Overview", needs: ["dashboard:read"] },
     { href: "/findings", label: "Findings", needs: ["findings:read", "findings:read_assigned"] },
     { href: "/inventory", label: "Inventory", needs: ["inventory:read"] },
+    { href: "/scans", label: "Scans", needs: ["inventory:read"] },
     { href: "/cloud-accounts", label: "Cloud accounts", needs: ["inventory:read"] },
     { href: "/settings", label: "Settings", needs: ["members:manage"] },
   ];

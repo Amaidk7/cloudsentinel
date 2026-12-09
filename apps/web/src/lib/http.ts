@@ -21,6 +21,7 @@ export function assertSameOrigin(req: Request): void {
 export async function readJson(req: Request): Promise<unknown> {
   const text = await req.text();
   if (text.length > MAX_BODY_BYTES) throw new AppError(413, "PAYLOAD_TOO_LARGE", "Request body is too large.");
+  if (text.trim() === "") return {};
   try {
     return JSON.parse(text);
   } catch {
