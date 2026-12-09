@@ -8,7 +8,7 @@ import { listMembers } from "@/lib/services/members";
 
 export default function SettingsPage() {
   return (
-    <Suspense fallback={<p>Loading settings...</p>}>
+    <Suspense fallback={<p className="text-sm text-muted">Loading settings...</p>}>
       <SettingsContent />
     </Suspense>
   );

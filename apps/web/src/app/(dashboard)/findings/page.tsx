@@ -1,44 +1,88 @@
+
 import Link from "next/link";
-import { redirect } from "next/navigation";
-import { requirePageContext } from "@/lib/auth/context";
-import { can } from "@/lib/permissions";
+import { Suspense } from "react";
+import { io } from "next/cache";
 import SeverityBadge from "@/components/SeverityBadge";
 import StatusBadge from "@/components/StatusBadge";
-import { demoFindings, SEVERITIES, type Severity } from "@/lib/demo-data";
+import { requirePageContext } from "@/lib/auth/context";
+import { SEVERITIES, STATUSES, STATUS_LABEL } from "@/lib/finding-types";
+import { formatDate } from "@/lib/format";
+import { resourceTypeLabel } from "@/lib/resource-types";
+import { listFindings } from "@/lib/services/findings";
+import { findingsQuerySchema } from "@/lib/validation/schemas";
 
-export default async function FindingsPage({
+const PAGE_SIZE = "15";
+
+export default function FindingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ severity?: string }>;
+  searchParams: Promise<Record<string, string | undefined>>;
 }) {
-  const ctx = await requirePageContext();
-  if (!can(ctx.role, "findings:read") && !can(ctx.role, "findings:read_assigned")) {
-    redirect("/forbidden");
-  }
-  const { severity } = await searchParams;
-  const active = SEVERITIES.includes(severity as Severity) ? (severity as Severity) : undefined;
-  const rows = active ? demoFindings.filter((f) => f.severity === active) : demoFindings;
+  return (
+    <Suspense fallback={<p className="text-sm text-muted">Loading findings...</p>}>
+      <FindingsContent searchParams={searchParams} />
+    </Suspense>
+  );
+}
 
-  const tab = (isActive: boolean) =>
-    `rounded-md border px-3 py-1.5 text-sm font-medium ${
-      isActive ? "border-ink bg-ink text-white" : "border-line bg-surface hover:bg-white"
-    }`;
+async function FindingsContent({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | undefined>>;
+}) {
+  await io();
+
+  const ctx = await requirePageContext();
+  const sp = await searchParams;
+
+  const raw = { q: sp.q, severity: sp.severity, status: sp.status, page: sp.page, pageSize: PAGE_SIZE };
+  const query = findingsQuerySchema.safeParse(raw).success ? raw : { pageSize: PAGE_SIZE };
+  const { items, total, page, pageSize, filters } = await listFindings(ctx, query);
+
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const link = (p: number) => {
+    const params = new URLSearchParams();
+    if (filters.q) params.set("q", filters.q);
+    if (filters.severity) params.set("severity", filters.severity);
+    if (filters.status !== "ACTIVE") params.set("status", filters.status);
+    if (p > 1) params.set("page", String(p));
+    const qs = params.toString();
+    return qs ? `/findings?${qs}` : "/findings";
+  };
+  const pagerClass = "rounded-md border border-line bg-surface px-3 py-1.5 text-sm font-medium hover:bg-white";
+  const filtered = filters.q || filters.severity || filters.status !== "ACTIVE";
 
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold tracking-tight">Findings</h1>
 
-      <nav aria-label="Filter by severity" className="flex flex-wrap gap-2">
-        <Link href="/findings" className={tab(!active)}>All</Link>
-        {SEVERITIES.map((s) => (
-          <Link key={s} href={`/findings?severity=${s}`} className={tab(active === s)}>
-            {s.charAt(0) + s.slice(1).toLowerCase()}
-          </Link>
-        ))}
-      </nav>
+      <form method="get" className="flex flex-wrap items-end gap-3">
+        <label className="text-sm">
+          <span className="mb-1 block text-muted">Search</span>
+          <input name="q" defaultValue={filters.q} maxLength={100} placeholder="Title, rule or resource"
+            className="w-60 rounded-md border border-line bg-surface px-3 py-2" />
+        </label>
+        <label className="text-sm">
+          <span className="mb-1 block text-muted">Severity</span>
+          <select name="severity" defaultValue={filters.severity} className="rounded-md border border-line bg-surface px-3 py-2">
+            <option value="">All</option>
+            {SEVERITIES.map((s) => <option key={s} value={s}>{s.charAt(0) + s.slice(1).toLowerCase()}</option>)}
+          </select>
+        </label>
+        <label className="text-sm">
+          <span className="mb-1 block text-muted">Status</span>
+          <select name="status" defaultValue={filters.status} className="rounded-md border border-line bg-surface px-3 py-2">
+            <option value="ACTIVE">Active (not resolved)</option>
+            <option value="ALL">All</option>
+            {STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+          </select>
+        </label>
+        <button type="submit" className="rounded-md bg-ink px-4 py-2 text-sm font-medium text-white">Apply</button>
+        {filtered && <Link href="/findings" className="py-2 text-sm font-medium text-accent hover:underline">Clear</Link>}
+      </form>
 
       <div className="overflow-x-auto rounded-lg border border-line bg-surface">
-        <table className="w-full min-w-[40rem] text-left text-sm">
+        <table className="w-full min-w-[44rem] text-left text-sm">
           <thead className="border-b border-line text-muted">
             <tr>
               <th scope="col" className="px-5 py-3 font-medium">Finding</th>
@@ -48,24 +92,38 @@ export default async function FindingsPage({
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
-            {rows.length === 0 && (
-              <tr><td colSpan={4} className="px-5 py-8 text-center text-muted">No findings match this filter.</td></tr>
+            {items.length === 0 && (
+              <tr>
+                <td colSpan={4} className="px-5 py-8 text-center text-muted">
+                  {filtered ? "No findings match these filters." : "No findings yet. Run a scan from Cloud accounts."}
+                </td>
+              </tr>
             )}
-            {rows.map((f) => (
+            {items.map((f) => (
               <tr key={f.id}>
                 <td className="px-5 py-4">
-                  <p className="font-medium">{f.title}</p>
-                  <p className="mt-0.5 font-mono text-xs text-muted">{f.resourceType} · {f.resourceKey}</p>
+                  <Link href={`/findings/${f.id}`} className="font-medium hover:text-accent hover:underline">{f.title}</Link>
+                  <p className="mt-0.5 font-mono text-xs text-muted">{resourceTypeLabel(f.resource.type)} · {f.resource.key}</p>
                 </td>
                 <td className="px-5 py-4"><SeverityBadge severity={f.severity} /></td>
-                <td className="px-5 py-4"><StatusBadge status={f.status} /></td>
-                <td className="px-5 py-4 text-muted">{f.lastSeen}</td>
+                <td className="px-5 py-4">
+                  <StatusBadge status={f.status} />
+                  {f.recurrenceCount > 0 && <span className="ml-2 text-xs text-muted">returned {f.recurrenceCount}×</span>}
+                </td>
+                <td className="px-5 py-4 text-muted">{formatDate(f.lastSeenAt)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <p className="text-sm text-muted">Showing demo data. Real findings, pagination and detail pages arrive in later stages.</p>
+
+      <nav aria-label="Pagination" className="flex items-center justify-between text-sm">
+        <p className="text-muted">{total} findings · page {Math.min(page, pages)} of {pages}</p>
+        <div className="flex gap-2">
+          {page > 1 && <Link href={link(page - 1)} className={pagerClass}>Previous</Link>}
+          {page < pages && <Link href={link(page + 1)} className={pagerClass}>Next</Link>}
+        </div>
+      </nav>
     </div>
   );
 }

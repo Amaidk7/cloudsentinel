@@ -205,6 +205,7 @@ model Finding {
   severity         Severity
   status           FindingStatus @default(OPEN)
   evidenceJson     Json          @map("evidence_json")
+  remediation      String        @default("")
   recurrenceCount  Int           @default(0) @map("recurrence_count")
   firstSeenAt      DateTime      @map("first_seen_at")
   lastSeenAt       DateTime      @map("last_seen_at")

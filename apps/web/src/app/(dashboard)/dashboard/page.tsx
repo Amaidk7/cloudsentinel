@@ -2,15 +2,16 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { io } from "next/cache";
-import { requirePageContext } from "@/lib/auth/context";
-import DemoBadge from "@/components/DemoBadge";
 import PostureBar from "@/components/PostureBar";
+import ScanStatusBadge from "@/components/ScanStatusBadge";
 import SeverityBadge from "@/components/SeverityBadge";
-import { countBySeverity, demoFindings, demoScans, OPEN_STATUSES } from "@/lib/demo-data";
+import { requirePageContext } from "@/lib/auth/context";
+import { formatDate } from "@/lib/format";
+import { getDashboardSummary } from "@/lib/services/findings";
 
 export default function OverviewPage() {
   return (
-    <Suspense fallback={<p>Loading overview...</p>}>
+    <Suspense fallback={<p className="text-sm text-muted">Loading overview...</p>}>
       <OverviewContent />
     </Suspense>
   );
@@ -18,38 +19,45 @@ export default function OverviewPage() {
 
 async function OverviewContent() {
   await io();
-  await requirePageContext("dashboard:read");
 
-  const counts = countBySeverity(demoFindings);
-  const topRisks = demoFindings
-    .filter((f) => OPEN_STATUSES.includes(f.status) && f.severity === "CRITICAL")
-    .slice(0, 4);
+  const ctx = await requirePageContext("dashboard:read");
+  const s = await getDashboardSummary(ctx);
+  const totalOpen = s.counts.reduce((sum, c) => sum + c.count, 0);
+  const noData = totalOpen === 0 && s.resolved === 0 && s.acceptedRisks === 0;
 
   return (
     <div className="space-y-8">
-      <header className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Demo Production</h1>
-        <DemoBadge />
-        <p className="w-full text-sm text-muted">Last scan finished 12 minutes ago · 42 resources checked</p>
+      <header>
+        <h1 className="text-2xl font-semibold tracking-tight">Overview</h1>
+        <p className="mt-1 text-sm text-muted">
+          {s.resources !== null && `${s.resources} resources inventoried · `}
+          {s.resolved} resolved · {s.acceptedRisks} accepted {s.acceptedRisks === 1 ? "risk" : "risks"}
+        </p>
       </header>
 
       <section aria-label="Security posture" className="rounded-lg border border-line bg-surface p-6">
-        <PostureBar counts={counts} />
+        <PostureBar counts={s.counts} />
+        {noData && (
+          <p className="mt-5 text-sm text-muted">
+            No findings yet. <Link href="/cloud-accounts" className="font-medium text-accent hover:underline">Run a scan</Link> to see your posture.
+          </p>
+        )}
       </section>
 
       <div className="grid gap-6 lg:grid-cols-5">
         <section className="rounded-lg border border-line bg-surface lg:col-span-3">
           <div className="flex items-center justify-between border-b border-line px-5 py-4">
             <h2 className="font-semibold">Fix these first</h2>
-            <Link href="/findings?severity=CRITICAL" className="text-sm font-medium text-accent underline-offset-2 hover:underline">
-              See all critical findings
+            <Link href="/findings?severity=CRITICAL" className="text-sm font-medium text-accent hover:underline">
+              All critical findings
             </Link>
           </div>
           <ul className="divide-y divide-line">
-            {topRisks.map((f) => (
+            {s.topRisks.length === 0 && <li className="px-5 py-4 text-sm text-muted">No open critical findings.</li>}
+            {s.topRisks.map((f) => (
               <li key={f.id} className="px-5 py-4">
                 <div className="flex items-center justify-between gap-3">
-                  <p className="font-medium">{f.title}</p>
+                  <Link href={`/findings/${f.id}`} className="font-medium hover:text-accent hover:underline">{f.title}</Link>
                   <SeverityBadge severity={f.severity} />
                 </div>
                 <p className="mt-1 font-mono text-sm text-muted">{f.resourceKey}</p>
@@ -59,19 +67,21 @@ async function OverviewContent() {
         </section>
 
         <section className="rounded-lg border border-line bg-surface lg:col-span-2">
-          <h2 className="border-b border-line px-5 py-4 font-semibold">Recent scans</h2>
+          <div className="flex items-center justify-between border-b border-line px-5 py-4">
+            <h2 className="font-semibold">Recent scans</h2>
+            <Link href="/scans" className="text-sm font-medium text-accent hover:underline">All scans</Link>
+          </div>
           <ul className="divide-y divide-line">
-            {demoScans.map((s) => (
-              <li key={s.id} className="px-5 py-4 text-sm">
-                <div className="flex justify-between">
-                  <span className="font-medium">{s.when}</span>
-                  <span className={s.status === "SUCCEEDED" ? "text-accent" : "text-med"}>
-                    {s.status === "SUCCEEDED" ? "Completed" : "Partial result"}
-                  </span>
+            {s.recentScans.length === 0 && <li className="px-5 py-4 text-sm text-muted">No scans yet.</li>}
+            {s.recentScans.map((scan) => (
+              <li key={scan.id} className="px-5 py-4 text-sm">
+                <Link href={`/scans/${scan.id}`} className="font-medium hover:text-accent hover:underline">
+                  {formatDate(scan.createdAt)}
+                </Link>
+                <div className="mt-1 flex items-center justify-between">
+                  <ScanStatusBadge status={scan.status} />
+                  <span className="text-muted">{scan.resourcesSeen} resources</span>
                 </div>
-                <p className="mt-1 text-muted">
-                  {s.resources} resources · {s.newFindings} new {s.newFindings === 1 ? "finding" : "findings"}
-                </p>
               </li>
             ))}
           </ul>

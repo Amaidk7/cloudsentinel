@@ -6,6 +6,7 @@ from typing import Any, Callable, Optional
 
 from ..adapters.provider_interface import InventoryResult
 from ..engine import evaluate_resources
+from ..findings.reconcile import plan_finding_changes
 from ..rules import FAIL, UNKNOWN
 from .jlog import log
 from .models import (
@@ -79,14 +80,26 @@ def run_scan(
         by_severity: dict[str, int] = {}
         for e in failing:
             by_severity[e.result.severity] = by_severity.get(e.result.severity, 0) + 1
-        store.set_progress(scan_id, 90)
+        store.set_progress(scan_id, 85)
         store.add_event(scan_id, "rules_evaluated", {
             "checks": len(evaluations),
             "failing": len(failing),
             "unknown": len(unknown),
             "by_severity": by_severity,
         })
-        # Stage 6 saves `failing` as findings here (dedup by fingerprint).
+        if cancelled():
+            return RunResult("cancelled")
+
+        # Compare with stored findings (one row per fingerprint) and apply only the differences,
+        # in ONE database transaction together with history and audit rows.
+        existing = store.load_findings(job.organization_id, job.cloud_account_id)
+        resource_ids = store.resource_ids(job.cloud_account_id)
+        changes = plan_finding_changes(evaluations, existing, resource_ids)
+        summary_counts = store.apply_finding_changes(
+            job.organization_id, job.cloud_account_id, scan_id, changes
+        )
+        store.set_progress(scan_id, 95)
+        store.add_event(scan_id, "findings_updated", summary_counts)
 
         status = SUCCEEDED if inventory.complete else PARTIAL
         summary = None if inventory.complete else "Some services could not be read: " + ", ".join(sorted(inventory.errors))

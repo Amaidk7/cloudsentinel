@@ -1,4 +1,4 @@
-import { SEVERITIES, type Severity } from "@/lib/demo-data";
+import { SEVERITIES, type Severity } from "@/lib/finding-types";
 
 const FILL: Record<Severity, string> = {
   CRITICAL: "bg-crit",

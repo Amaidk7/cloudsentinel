@@ -30,6 +30,8 @@ function describe(e: ScanView["events"][number]): string {
     case "inventory_finished": return `Configuration read (${num(e.payload, "resources") ?? 0} resources)`;
     case "resources_saved": return `Inventory saved (${num(e.payload, "count") ?? 0} resources)`;
     case "rules_evaluated": return `Security rules checked (${num(e.payload, "failing") ?? 0} failing checks)`;
+    case "findings_updated":
+      return `Findings updated (${num(e.payload, "created") ?? 0} new, ${num(e.payload, "reopened") ?? 0} reopened, ${num(e.payload, "resolved") ?? 0} resolved)`;
     case "retry_scheduled": return "Temporary problem. Retrying shortly";
     case "dead_letter": return "Gave up after repeated failures";
     case "cancelled": return "Scan cancelled";

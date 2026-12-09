@@ -8,7 +8,7 @@ import { can, ROLE_LABEL, type Permission } from "@/lib/permissions";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
-    <Suspense fallback={<p>Loading...</p>}>
+    <Suspense fallback={<p className="p-6 text-sm text-muted">Loading dashboard...</p>}>
       <DashboardContent>{children}</DashboardContent>
     </Suspense>
   );

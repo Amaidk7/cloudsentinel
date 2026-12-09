@@ -29,3 +29,32 @@ def transition(current: str, target: str, *, verified: bool = False,
     if target == ACCEPTED and not (reason and approver):
         raise InvalidTransition("ACCEPTED_RISK requires a reason and an approver")
     return target
+
+
+# ---------------------------------------------------------------------------
+# What a SCAN is allowed to do to a finding (people use `transition` above).
+# ---------------------------------------------------------------------------
+OPEN_STATES = {OPEN, ACK, PROGRESS, REOPENED}
+
+
+def apply_scan_result(existing_status: Optional[str], outcome: str) -> Optional[str]:
+    """Return the new status a scan result implies, or None for 'no status change'.
+
+    FAIL  + no finding yet        -> OPEN        (new finding)
+    FAIL  + RESOLVED              -> REOPENED    (the problem came back)
+    FAIL  + any other status      -> None        (still broken; keep the workflow status)
+    PASS  + OPEN/ACK/PROGRESS/REOPENED -> RESOLVED (verified fixed by this scan)
+    PASS  + anything else         -> None        (ACCEPTED_RISK stays visible, not "fixed")
+    other outcomes (UNKNOWN, NOT_APPLICABLE) -> None: missing data never resolves anything.
+    """
+    if outcome == "FAIL":
+        if existing_status is None:
+            return OPEN
+        if existing_status == RESOLVED:
+            return REOPENED
+        return None
+    if outcome == "PASS":
+        if existing_status in OPEN_STATES:
+            return RESOLVED
+        return None
+    return None

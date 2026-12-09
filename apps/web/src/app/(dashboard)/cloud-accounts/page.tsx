@@ -10,7 +10,7 @@ import { createDemoAccountAction } from "./actions";
 
 export default function CloudAccountsPage() {
   return (
-    <Suspense fallback={<p>Loading cloud accounts...</p>}>
+    <Suspense fallback={<p className="text-sm text-muted">Loading cloud accounts...</p>}>
       <CloudAccountsContent />
     </Suspense>
   );
@@ -32,9 +32,7 @@ async function CloudAccountsContent() {
       {accounts.length === 0 && (
         <p className="max-w-xl rounded-lg border border-line bg-surface p-5 text-sm">
           No cloud account yet.{" "}
-          {canManage
-            ? "Add the demo AWS account to explore CloudSentinel with synthetic data."
-            : "Ask an admin to add one."}
+          {canManage ? "Add the demo AWS account to explore CloudSentinel with synthetic data." : "Ask an admin to add one."}
         </p>
       )}
 
@@ -45,12 +43,9 @@ async function CloudAccountsContent() {
             {a.mode === "SIMULATED" && <DemoBadge />}
           </div>
           <dl className="mt-4 grid grid-cols-2 gap-y-2 text-sm">
-            <dt className="text-muted">Provider</dt>
-            <dd className="uppercase">{a.provider}</dd>
-            <dt className="text-muted">Account reference</dt>
-            <dd className="font-mono">{a.externalAccountRef}</dd>
-            <dt className="text-muted">Resources</dt>
-            <dd>{a._count.resources}</dd>
+            <dt className="text-muted">Provider</dt><dd className="uppercase">{a.provider}</dd>
+            <dt className="text-muted">Account reference</dt><dd className="font-mono">{a.externalAccountRef}</dd>
+            <dt className="text-muted">Resources</dt><dd>{a._count.resources}</dd>
           </dl>
           {canScan ? (
             <StartScanButton accountId={a.id} />

@@ -13,7 +13,7 @@ type Params = { q?: string; type?: string; page?: string };
 
 export default function InventoryPage({ searchParams }: { searchParams: Promise<Params> }) {
   return (
-    <Suspense fallback={<p>Loading inventory...</p>}>
+    <Suspense fallback={<p className="text-sm text-muted">Loading inventory...</p>}>
       <InventoryContent searchParams={searchParams} />
     </Suspense>
   );

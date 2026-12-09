@@ -14,6 +14,8 @@ from typing import Any, Optional
 import psycopg
 from psycopg.types.json import Jsonb
 
+from ..findings.reconcile import ExistingFinding, FindingChange
+from ..findings.redact import redact
 from .models import Account, ScanJobRow
 
 UTC_NOW = "(now() AT TIME ZONE 'utc')"
@@ -136,3 +138,102 @@ class PgStore:
             (float(older_than_seconds),),
         ).fetchall()
         return [r[0] for r in rows]
+
+    # ---------- findings ----------
+    def resource_ids(self, account_id: str) -> dict[tuple[str, str], str]:
+        rows = self.conn.execute(
+            "SELECT resource_type, resource_key, id FROM cloud_resources WHERE cloud_account_id = %s",
+            (account_id,),
+        ).fetchall()
+        return {(r[0], r[1]): r[2] for r in rows}
+
+    def load_findings(self, organization_id: str, account_id: str) -> dict[str, ExistingFinding]:
+        rows = self.conn.execute(
+            """SELECT fingerprint, id, status::text FROM findings
+                WHERE organization_id = %s AND cloud_account_id = %s""",
+            (organization_id, account_id),
+        ).fetchall()
+        return {r[0]: ExistingFinding(id=r[1], status=r[2]) for r in rows}
+
+    def _history(self, finding_id: str, from_status: Optional[str], to_status: str, note: str) -> None:
+        self.conn.execute(
+            """INSERT INTO finding_history (id, finding_id, from_status, to_status, actor_id, note)
+               VALUES (%s, %s, %s::"FindingStatus", %s::"FindingStatus", NULL, %s)""",
+            (uuid.uuid4().hex, finding_id, from_status, to_status, note),
+        )
+
+    def _audit(self, organization_id: str, action: str, finding_id: str, metadata: dict) -> None:
+        self.conn.execute(
+            """INSERT INTO audit_logs (id, organization_id, actor_id, action, target_type, target_id, metadata_json)
+               VALUES (%s, %s, NULL, %s, 'finding', %s, %s)""",
+            (uuid.uuid4().hex, organization_id, action, finding_id, Jsonb(redact(metadata))),
+        )
+
+    def apply_finding_changes(self, organization_id: str, account_id: str, scan_id: str,
+                              changes: list[FindingChange]) -> dict[str, int]:
+        """Everything in ONE transaction: if anything fails, nothing is half-written.
+
+        History and audit rows are written only when a row really changed state
+        (guarded UPDATEs), so a retried job cannot create duplicate history.
+        """
+        counts = {"created": 0, "reopened": 0, "resolved": 0, "touched": 0}
+        with self.conn.transaction():
+            for ch in changes:
+                evidence = Jsonb(redact(ch.evidence))
+                meta = {"rule_key": ch.rule_key, "severity": ch.severity,
+                        "resource_key": ch.resource_key, "scan_id": scan_id}
+
+                if ch.kind == "create":
+                    fid = uuid.uuid4().hex
+                    self.conn.execute(
+                        f"""INSERT INTO findings
+                              (id, organization_id, cloud_account_id, resource_id, rule_key, rule_version,
+                               fingerprint, title, severity, status, evidence_json, remediation,
+                               recurrence_count, first_seen_at, last_seen_at)
+                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::"Severity", 'OPEN'::"FindingStatus",
+                                    %s, %s, 0, {UTC_NOW}, {UTC_NOW})""",
+                        (fid, organization_id, account_id, ch.resource_id, ch.rule_key, ch.rule_version,
+                         ch.fingerprint, ch.title, ch.severity, evidence, ch.remediation),
+                    )
+                    self._history(fid, None, "OPEN", ch.note)
+                    self._audit(organization_id, "finding.opened", fid, meta)
+                    counts["created"] += 1
+
+                elif ch.kind == "reopen":
+                    cur = self.conn.execute(
+                        f"""UPDATE findings
+                               SET status = 'REOPENED'::"FindingStatus", recurrence_count = recurrence_count + 1,
+                                   resolved_at = NULL, last_seen_at = {UTC_NOW}, severity = %s::"Severity",
+                                   rule_version = %s, evidence_json = %s, remediation = %s
+                             WHERE id = %s AND status = 'RESOLVED'::"FindingStatus" """,
+                        (ch.severity, ch.rule_version, evidence, ch.remediation, ch.finding_id),
+                    )
+                    if cur.rowcount == 1:
+                        self._history(ch.finding_id, "RESOLVED", "REOPENED", ch.note)
+                        self._audit(organization_id, "finding.reopened", ch.finding_id, meta)
+                        counts["reopened"] += 1
+
+                elif ch.kind == "resolve":
+                    cur = self.conn.execute(
+                        f"""UPDATE findings
+                               SET status = 'RESOLVED'::"FindingStatus", resolved_at = {UTC_NOW},
+                                   last_seen_at = {UTC_NOW}
+                             WHERE id = %s AND status IN ('OPEN'::"FindingStatus", 'ACKNOWLEDGED'::"FindingStatus",
+                                                          'IN_PROGRESS'::"FindingStatus", 'REOPENED'::"FindingStatus")""",
+                        (ch.finding_id,),
+                    )
+                    if cur.rowcount == 1:
+                        self._history(ch.finding_id, ch.from_status, "RESOLVED", ch.note)
+                        self._audit(organization_id, "finding.resolved", ch.finding_id, meta)
+                        counts["resolved"] += 1
+
+                elif ch.kind == "touch":
+                    self.conn.execute(
+                        f"""UPDATE findings
+                               SET last_seen_at = {UTC_NOW}, severity = %s::"Severity", rule_version = %s,
+                                   evidence_json = %s, remediation = %s
+                             WHERE id = %s""",
+                        (ch.severity, ch.rule_version, evidence, ch.remediation, ch.finding_id),
+                    )
+                    counts["touched"] += 1
+        return counts

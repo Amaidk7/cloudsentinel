@@ -83,3 +83,15 @@ python -m cloudsentinel.worker
 
 Then in the browser: Cloud accounts -> **Start scan**. Watch the progress page.
 Peek into Redis: `python scripts/queue_status.py` (in apps/scanner).
+
+## Stage 6: findings
+
+```bash
+cd apps/web
+npx prisma migrate dev --name finding_remediation_text
+```
+Restart the worker, run a scan, open **Findings** and **Overview**.
+
+Experiment: in `apps/scanner/cloudsentinel/demo_fixtures.py` change the four `False` values of
+`demo-customer-records` public access block to `True`, restart the worker, scan again -> the finding
+becomes **Resolved**. Change them back and scan -> it becomes **Reopened** (same row, history grows).

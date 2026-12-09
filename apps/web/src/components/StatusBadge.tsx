@@ -1,4 +1,4 @@
-import type { FindingStatus } from "@/lib/demo-data";
+import type { FindingStatus } from "@/lib/finding-types";
 
 const LABELS: Record<FindingStatus, string> = {
   OPEN: "Open",

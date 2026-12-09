@@ -1,5 +1,6 @@
 from cloudsentinel.adapters.provider_interface import InventoryResult
 from cloudsentinel.inventory.normalize import make_resource
+from cloudsentinel.findings.reconcile import ExistingFinding
 from cloudsentinel.worker.models import Account, ScanJobRow
 from cloudsentinel.worker.runner import backoff_seconds, run_scan
 
@@ -15,6 +16,8 @@ class FakeStore:
         self.saved = []
         self.error_summary = None
         self.resources_seen = None
+        self.findings = {}  # fingerprint -> ExistingFinding
+        self.history = []
         self._mode, self._account_exists, self._cancel = mode, account_exists, cancel
 
     def claim(self, scan_id):
@@ -37,6 +40,23 @@ class FakeStore:
 
     def is_cancel_requested(self, scan_id):
         return self._cancel
+
+    def resource_ids(self, account_id):
+        return {(r["type"], r["key"]): f"res-{r['key']}" for r in self.saved}
+
+    def load_findings(self, org, account_id):
+        return dict(self.findings)
+
+    def apply_finding_changes(self, org, account_id, scan_id, changes):
+        counts = {"created": 0, "reopened": 0, "resolved": 0, "touched": 0}
+        names = {"create": "created", "reopen": "reopened", "resolve": "resolved", "touch": "touched"}
+        for c in changes:
+            fid = c.finding_id or f"f-{len(self.findings)}"
+            self.findings[c.fingerprint] = ExistingFinding(fid, c.to_status)
+            if c.kind != "touch":
+                self.history.append((fid, c.from_status, c.to_status))
+            counts[names[c.kind]] += 1
+        return counts
 
     def save_resources(self, org, account_id, resources):
         self.saved = list(resources)
@@ -70,8 +90,11 @@ def test_happy_path_succeeds_with_progress_and_events():
     assert r.action == "done" and s.status == "SUCCEEDED" and s.progress == 100
     assert s.resources_seen == 2 and len(s.saved) == 2
     keys = [k for k, _ in s.events]
-    assert keys == ["inventory_started", "inventory_finished", "resources_saved", "rules_evaluated"]
+    assert keys == ["inventory_started", "inventory_finished", "resources_saved",
+                    "rules_evaluated", "findings_updated"]
     assert dict(s.events)["rules_evaluated"]["failing"] == 1  # the unencrypted volume
+    assert dict(s.events)["findings_updated"]["created"] == 1
+    assert len(s.findings) == 1 and s.history == [("f-0", None, "OPEN")]
 
 
 def test_duplicate_queue_message_does_nothing():
@@ -141,3 +164,13 @@ def test_backoff_grows_and_is_capped():
     assert [backoff_seconds(a, no_jitter) for a in (1, 2, 3)] == [2.0, 4.0, 8.0]
     assert backoff_seconds(20, no_jitter) == 30.0
     assert 2.0 <= backoff_seconds(1) < 3.0
+
+
+def test_second_scan_creates_no_duplicate_finding_or_history():
+    s = FakeStore()
+    run(s)
+    s.status = "QUEUED"  # a new scan job for the same account
+    run(s)
+    assert len(s.findings) == 1
+    assert s.history == [("f-0", None, "OPEN")]  # still just one history entry
+    assert [p for k, p in s.events if k == "findings_updated"][-1]["touched"] == 1

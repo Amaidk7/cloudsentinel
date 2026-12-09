@@ -1,4 +1,4 @@
-import type { Severity } from "@/lib/demo-data";
+import type { Severity } from "@/lib/finding-types";
 
 const STYLES: Record<Severity, { dot: string; text: string; label: string }> = {
   CRITICAL: { dot: "bg-crit", text: "text-crit", label: "Critical" },
