@@ -16,8 +16,9 @@ describe.skipIf(!enabled)("tenant isolation and RBAC (database)", () => {
   };
 
   let orgA = "", orgB = "", accountA = "", accountB = "", actorId = "";
+  // audit_logs.actor_id has a foreign key to users, so the acting user must really exist
   const ctx = (organizationId: string, role: AuthContext["role"], userId = actorId): AuthContext => ({
-  userId, organizationId, role,
+    userId, organizationId, role,
   });
 
   beforeAll(async () => {
@@ -38,13 +39,7 @@ describe.skipIf(!enabled)("tenant isolation and RBAC (database)", () => {
        RESTART IDENTITY CASCADE`,
     );
 
-    const actor = await prisma.user.create({
-      data: {
-        email: "test-actor@cloudsentinel.local",
-        name: "Test Actor",
-      },
-    });
-    actorId = actor.id;
+    actorId = (await prisma.user.create({ data: { email: "actor@t.co", name: "Actor" } })).id;
 
     const mk = async (name: string, bucket: string) => {
       const org = await prisma.organization.create({ data: { name } });

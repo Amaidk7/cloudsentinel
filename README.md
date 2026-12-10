@@ -95,3 +95,14 @@ Restart the worker, run a scan, open **Findings** and **Overview**.
 Experiment: in `apps/scanner/cloudsentinel/demo_fixtures.py` change the four `False` values of
 `demo-customer-records` public access block to `True`, restart the worker, scan again -> the finding
 becomes **Resolved**. Change them back and scan -> it becomes **Reopened** (same row, history grows).
+
+## Stage 7: remediation workflow
+
+```bash
+cd apps/web
+npx prisma migrate dev --name remediation_workflow
+```
+Restart the worker (`python -m cloudsentinel.worker`).
+
+Walk through: Findings -> open a finding -> **Assign** (analyst) -> **Start working** ->
+**Apply fix in demo cloud** + **I fixed this** (developer) -> **Re-scan to verify** -> Resolved.

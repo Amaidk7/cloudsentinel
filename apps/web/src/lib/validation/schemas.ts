@@ -44,3 +44,31 @@ export const findingsQuerySchema = paginationSchema.extend({
   rule: z.preprocess(blankToUndefined, z.string().trim().max(100).optional()),
   q: z.preprocess(blankToUndefined, z.string().trim().max(100).optional()),
 });
+
+// ---- remediation workflow ----
+export const statusChangeSchema = z
+  .object({
+    to: z.enum(["ACKNOWLEDGED", "IN_PROGRESS", "ACCEPTED_RISK", "OPEN"]),
+    reason: z.preprocess(blankToUndefined, z.string().trim().max(500).optional()),
+    until: z.preprocess(blankToUndefined, z.coerce.date().optional()),
+  })
+  .superRefine((v, ctx) => {
+    if (v.to === "ACCEPTED_RISK" && (!v.reason || v.reason.length < 5)) {
+      ctx.addIssue({ code: "custom", path: ["reason"], message: "Give a reason (at least 5 characters)." });
+    }
+    if (v.until) {
+      const t = v.until.getTime();
+      if (t <= Date.now() || t > Date.now() + 366 * 86_400_000) {
+        ctx.addIssue({ code: "custom", path: ["until"], message: "The expiry date must be within the next year." });
+      }
+    }
+  });
+
+export const assignSchema = z.object({
+  assigneeId: z.string().trim().min(1, "Choose a person").max(64),
+  dueAt: z.preprocess(blankToUndefined, z.coerce.date().optional()),
+});
+
+export const commentSchema = z.object({
+  body: z.string().trim().min(1, "Write something first").max(2000, "Keep it under 2000 characters"),
+});

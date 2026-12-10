@@ -1,10 +1,11 @@
-
-import { Suspense } from "react";
+﻿import { Suspense } from "react";
 import { io } from "next/cache";
 import AddMemberForm from "@/components/auth/AddMemberForm";
+import ResetSimulatorForm from "@/components/finding/ResetSimulatorForm";
 import { requirePageContext } from "@/lib/auth/context";
 import { canAssignRole, ROLE_LABEL, ROLES } from "@/lib/permissions";
 import { listMembers } from "@/lib/services/members";
+
 
 export default function SettingsPage() {
   return (
@@ -16,7 +17,6 @@ export default function SettingsPage() {
 
 async function SettingsContent() {
   await io();
-
   const ctx = await requirePageContext("members:manage");
   const members = await listMembers(ctx);
   const assignable = ROLES.filter((r) => canAssignRole(ctx.role, r));
@@ -53,6 +53,15 @@ async function SettingsContent() {
         <h2 className="mb-4 font-semibold">Add a team member</h2>
         <AddMemberForm roles={assignable} />
       </section>
+
+      <section className="rounded-lg border border-line bg-surface p-5">
+        <h2 className="mb-1 font-semibold">Demo cloud</h2>
+        <p className="mb-4 text-sm text-muted">
+          Removes every &quot;simulated fix&quot; so the demo account is back to its original, risky state.
+        </p>
+        <ResetSimulatorForm />
+      </section>
     </div>
   );
 }
+

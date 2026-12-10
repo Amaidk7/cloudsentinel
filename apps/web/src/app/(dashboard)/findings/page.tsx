@@ -1,7 +1,6 @@
-
-import Link from "next/link";
-import { Suspense } from "react";
+﻿import { Suspense } from "react";
 import { io } from "next/cache";
+import Link from "next/link";
 import SeverityBadge from "@/components/SeverityBadge";
 import StatusBadge from "@/components/StatusBadge";
 import { requirePageContext } from "@/lib/auth/context";
@@ -13,28 +12,15 @@ import { findingsQuerySchema } from "@/lib/validation/schemas";
 
 const PAGE_SIZE = "15";
 
-export default function FindingsPage({
+export default async function FindingsPage({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
-  return (
-    <Suspense fallback={<p className="text-sm text-muted">Loading findings...</p>}>
-      <FindingsContent searchParams={searchParams} />
-    </Suspense>
-  );
-}
-
-async function FindingsContent({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | undefined>>;
-}) {
-  await io();
-
-  const ctx = await requirePageContext();
+  const ctx = await requirePageContext(); // the service decides what this role may see (403 -> error page)
   const sp = await searchParams;
 
+  // Bad values in the URL fall back to defaults instead of crashing the page.
   const raw = { q: sp.q, severity: sp.severity, status: sp.status, page: sp.page, pageSize: PAGE_SIZE };
   const query = findingsQuerySchema.safeParse(raw).success ? raw : { pageSize: PAGE_SIZE };
   const { items, total, page, pageSize, filters } = await listFindings(ctx, query);
@@ -103,12 +89,12 @@ async function FindingsContent({
               <tr key={f.id}>
                 <td className="px-5 py-4">
                   <Link href={`/findings/${f.id}`} className="font-medium hover:text-accent hover:underline">{f.title}</Link>
-                  <p className="mt-0.5 font-mono text-xs text-muted">{resourceTypeLabel(f.resource.type)} · {f.resource.key}</p>
+                  <p className="mt-0.5 font-mono text-xs text-muted">{resourceTypeLabel(f.resource.type)} Â· {f.resource.key}</p>
                 </td>
                 <td className="px-5 py-4"><SeverityBadge severity={f.severity} /></td>
                 <td className="px-5 py-4">
                   <StatusBadge status={f.status} />
-                  {f.recurrenceCount > 0 && <span className="ml-2 text-xs text-muted">returned {f.recurrenceCount}×</span>}
+                  {f.recurrenceCount > 0 && <span className="ml-2 text-xs text-muted">returned {f.recurrenceCount}Ã—</span>}
                 </td>
                 <td className="px-5 py-4 text-muted">{formatDate(f.lastSeenAt)}</td>
               </tr>
@@ -118,7 +104,7 @@ async function FindingsContent({
       </div>
 
       <nav aria-label="Pagination" className="flex items-center justify-between text-sm">
-        <p className="text-muted">{total} findings · page {Math.min(page, pages)} of {pages}</p>
+        <p className="text-muted">{total} findings Â· page {Math.min(page, pages)} of {pages}</p>
         <div className="flex gap-2">
           {page > 1 && <Link href={link(page - 1)} className={pagerClass}>Previous</Link>}
           {page < pages && <Link href={link(page + 1)} className={pagerClass}>Next</Link>}
@@ -127,3 +113,4 @@ async function FindingsContent({
     </div>
   );
 }
+

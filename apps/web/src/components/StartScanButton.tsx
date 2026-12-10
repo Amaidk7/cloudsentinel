@@ -4,16 +4,16 @@ import Link from "next/link";
 import { useActionState } from "react";
 import { startScanAction, type ScanFormState } from "@/app/(dashboard)/cloud-accounts/actions";
 
-export default function StartScanButton({ accountId }: { accountId: string }) {
+export default function StartScanButton({ accountId, label = "Start scan", compact = false }: { accountId: string; label?: string; compact?: boolean }) {
   const [state, action, pending] = useActionState<ScanFormState, FormData>(
     startScanAction.bind(null, accountId),
     {},
   );
   return (
-    <form action={action} className="mt-6">
+    <form action={action} className={compact ? "" : "mt-6"}>
       <button type="submit" disabled={pending}
         className="rounded-md bg-ink px-4 py-2 text-sm font-medium text-white disabled:opacity-60">
-        {pending ? "Starting…" : "Start scan"}
+        {pending ? "Starting…" : label}
       </button>
       {state.error && (
         <p role="alert" className="mt-2 text-sm text-crit">

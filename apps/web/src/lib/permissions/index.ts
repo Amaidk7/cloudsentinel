@@ -10,6 +10,7 @@ export type Permission =
   | "findings:read_assigned"
   | "findings:triage" // assign owners, acknowledge, accept risk
   | "findings:remediate" // mark fixed / in progress
+  | "findings:accept_risk" // formally accept a risk (owner/admin only)
   | "findings:comment"
   | "scans:run"
   | "accounts:manage"
@@ -33,7 +34,7 @@ const ANALYST = new Set<Permission>([
   "findings:remediate",
   "findings:comment",
 ]);
-const ADMIN = new Set<Permission>([...ANALYST, "accounts:manage", "members:manage"]);
+const ADMIN = new Set<Permission>([...ANALYST, "accounts:manage", "members:manage", "findings:accept_risk"]);
 const OWNER = new Set<Permission>([...ADMIN, "org:manage"]);
 
 const MATRIX: Record<Role, ReadonlySet<Permission>> = {

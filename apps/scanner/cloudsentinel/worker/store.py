@@ -140,6 +140,29 @@ class PgStore:
         return [r[0] for r in rows]
 
     # ---------- findings ----------
+    def load_simulator_fixes(self, account_id: str) -> list[tuple[str, str]]:
+        rows = self.conn.execute(
+            "SELECT rule_key, resource_key FROM simulator_fixes WHERE cloud_account_id = %s", (account_id,)
+        ).fetchall()
+        return [(r[0], r[1]) for r in rows]
+
+    def expire_accepted_risks(self, organization_id: str, account_id: str) -> int:
+        """Accepted risks with a passed expiry date go back to OPEN (and are visible again)."""
+        with self.conn.transaction():
+            rows = self.conn.execute(
+                f"""UPDATE findings SET status = 'OPEN'::"FindingStatus", accepted_until = NULL
+                     WHERE organization_id = %s AND cloud_account_id = %s
+                       AND status = 'ACCEPTED_RISK'::"FindingStatus"
+                       AND accepted_until IS NOT NULL AND accepted_until < {UTC_NOW}
+                 RETURNING id, rule_key, severity::text""",
+                (organization_id, account_id),
+            ).fetchall()
+            for fid, rule_key, severity in rows:
+                self._history(fid, "ACCEPTED_RISK", "OPEN", "The risk acceptance expired.")
+                self._audit(organization_id, "finding.acceptance_expired", fid,
+                            {"rule_key": rule_key, "severity": severity})
+        return len(rows)
+
     def resource_ids(self, account_id: str) -> dict[tuple[str, str], str]:
         rows = self.conn.execute(
             "SELECT resource_type, resource_key, id FROM cloud_resources WHERE cloud_account_id = %s",
@@ -225,6 +248,11 @@ class PgStore:
                     if cur.rowcount == 1:
                         self._history(ch.finding_id, ch.from_status, "RESOLVED", ch.note)
                         self._audit(organization_id, "finding.resolved", ch.finding_id, meta)
+                        self.conn.execute(
+                            """UPDATE remediation_tasks SET status = 'DONE'::"TaskStatus"
+                                WHERE finding_id = %s AND status <> 'DONE'::"TaskStatus" """,
+                            (ch.finding_id,),
+                        )
                         counts["resolved"] += 1
 
                 elif ch.kind == "touch":
@@ -235,5 +263,15 @@ class PgStore:
                              WHERE id = %s""",
                         (ch.severity, ch.rule_version, evidence, ch.remediation, ch.finding_id),
                     )
+                    # A fix was submitted but this scan still sees the problem: not verified.
+                    cur = self.conn.execute(
+                        """UPDATE remediation_tasks SET status = 'IN_PROGRESS'::"TaskStatus"
+                            WHERE finding_id = %s AND status = 'DONE'::"TaskStatus" """,
+                        (ch.finding_id,),
+                    )
+                    if cur.rowcount == 1:
+                        self._history(ch.finding_id, ch.from_status, ch.from_status,
+                                      "Re-scan: the issue is still present, so the fix was not verified.")
+                        self._audit(organization_id, "finding.fix_not_verified", ch.finding_id, meta)
                     counts["touched"] += 1
         return counts

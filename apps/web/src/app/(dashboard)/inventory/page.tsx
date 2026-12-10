@@ -1,7 +1,6 @@
-
-import Link from "next/link";
-import { Suspense } from "react";
+﻿import { Suspense } from "react";
 import { io } from "next/cache";
+import Link from "next/link";
 import DemoBadge from "@/components/DemoBadge";
 import { prisma } from "@/lib/db";
 import { requirePageContext } from "@/lib/auth/context";
@@ -11,17 +10,7 @@ const PAGE_SIZE = 10;
 
 type Params = { q?: string; type?: string; page?: string };
 
-export default function InventoryPage({ searchParams }: { searchParams: Promise<Params> }) {
-  return (
-    <Suspense fallback={<p className="text-sm text-muted">Loading inventory...</p>}>
-      <InventoryContent searchParams={searchParams} />
-    </Suspense>
-  );
-}
-
-async function InventoryContent({ searchParams }: { searchParams: Promise<Params> }) {
-  await io();
-
+export default async function InventoryPage({ searchParams }: { searchParams: Promise<Params> }) {
   const ctx = await requirePageContext("inventory:read");
   const sp = await searchParams;
   const page = Math.max(1, Number.parseInt(sp.page ?? "1", 10) || 1);
@@ -33,7 +22,7 @@ async function InventoryContent({ searchParams }: { searchParams: Promise<Params
   let state: "ok" | "empty-db" | "error" = "ok";
 
   try {
-    const organizationId: string | null = ctx.organizationId;
+    const organizationId: string | null = ctx.organizationId; // from the verified session, never from the URL
     if (!organizationId) {
       state = "empty-db";
     } else {
@@ -145,7 +134,7 @@ async function InventoryContent({ searchParams }: { searchParams: Promise<Params
           </div>
 
           <nav aria-label="Pagination" className="flex items-center justify-between text-sm">
-            <p className="text-muted">{total} resources · page {Math.min(page, pages)} of {pages}</p>
+            <p className="text-muted">{total} resources Â· page {Math.min(page, pages)} of {pages}</p>
             <div className="flex gap-2">
               {page > 1 && <Link href={link(page - 1)} className={pagerClass}>Previous</Link>}
               {page < pages && <Link href={link(page + 1)} className={pagerClass}>Next</Link>}
@@ -156,3 +145,4 @@ async function InventoryContent({ searchParams }: { searchParams: Promise<Params
     </div>
   );
 }
+

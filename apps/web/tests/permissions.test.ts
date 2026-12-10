@@ -32,6 +32,10 @@ describe("permission matrix", () => {
     expect(can("ADMIN", "org:manage")).toBe(false);
   });
 
+  it("only owners and admins can accept a risk", () => {
+    expect(ROLES.filter((r) => can(r, "findings:accept_risk"))).toEqual(["OWNER", "ADMIN"]);
+  });
+
   it("only the owner has org:manage", () => {
     expect(ROLES.filter((r) => can(r, "org:manage"))).toEqual(["OWNER"]);
   });

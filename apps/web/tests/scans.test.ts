@@ -13,9 +13,10 @@ describe.skipIf(!enabled)("scan API service (database)", () => {
   let scans: typeof import("@/lib/services/scans");
   let rate: typeof import("@/lib/rate-limit");
   let orgA = "", orgB = "", accountA = "", accountB = "";
+  const userIds: Record<string, string> = {}; // audit_logs.actor_id is a foreign key: users must exist
 
   const ctx = (organizationId: string, role: AuthContext["role"]): AuthContext => ({
-    userId: `u-${role}`, organizationId, role,
+    userId: userIds[role], organizationId, role,
   });
 
   beforeAll(async () => {
@@ -30,15 +31,9 @@ describe.skipIf(!enabled)("scan API service (database)", () => {
        scan_jobs, cloud_resources, cloud_accounts, security_rules, memberships, users, organizations
        RESTART IDENTITY CASCADE`,
     );
-
-    await prisma.user.createMany({
-      data: ["ANALYST", "OWNER", "VIEWER", "DEVELOPER"].map((role) => ({
-        id: `u-${role}`,
-        email: `${role.toLowerCase()}@scans.test`,
-        name: role,
-      })),
-    });
-
+    for (const role of ["OWNER", "ANALYST", "VIEWER", "DEVELOPER"]) {
+      userIds[role] = (await prisma.user.create({ data: { email: `${role.toLowerCase()}@scan.co`, name: role } })).id;
+    }
     const mk = async (name: string) => {
       const org = await prisma.organization.create({ data: { name } });
       const acc = await prisma.cloudAccount.create({

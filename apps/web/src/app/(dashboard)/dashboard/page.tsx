@@ -1,7 +1,6 @@
-
-import Link from "next/link";
-import { Suspense } from "react";
+﻿import { Suspense } from "react";
 import { io } from "next/cache";
+import Link from "next/link";
 import PostureBar from "@/components/PostureBar";
 import ScanStatusBadge from "@/components/ScanStatusBadge";
 import SeverityBadge from "@/components/SeverityBadge";
@@ -9,9 +8,10 @@ import { requirePageContext } from "@/lib/auth/context";
 import { formatDate } from "@/lib/format";
 import { getDashboardSummary } from "@/lib/services/findings";
 
+
 export default function OverviewPage() {
   return (
-    <Suspense fallback={<p className="text-sm text-muted">Loading overview...</p>}>
+    <Suspense fallback={<p className="text-sm text-muted">Loading dashboard...</p>}>
       <OverviewContent />
     </Suspense>
   );
@@ -19,7 +19,6 @@ export default function OverviewPage() {
 
 async function OverviewContent() {
   await io();
-
   const ctx = await requirePageContext("dashboard:read");
   const s = await getDashboardSummary(ctx);
   const totalOpen = s.counts.reduce((sum, c) => sum + c.count, 0);
@@ -30,8 +29,8 @@ async function OverviewContent() {
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">Overview</h1>
         <p className="mt-1 text-sm text-muted">
-          {s.resources !== null && `${s.resources} resources inventoried · `}
-          {s.resolved} resolved · {s.acceptedRisks} accepted {s.acceptedRisks === 1 ? "risk" : "risks"}
+          {s.resources !== null && `${s.resources} resources inventoried Â· `}
+          {s.resolved} resolved Â· {s.acceptedRisks} accepted {s.acceptedRisks === 1 ? "risk" : "risks"}
         </p>
       </header>
 
@@ -90,3 +89,6 @@ async function OverviewContent() {
     </div>
   );
 }
+
+
+

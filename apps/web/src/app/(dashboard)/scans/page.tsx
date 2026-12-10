@@ -1,11 +1,11 @@
-
-import Link from "next/link";
-import { Suspense } from "react";
+﻿import { Suspense } from "react";
 import { io } from "next/cache";
+import Link from "next/link";
 import ScanStatusBadge from "@/components/ScanStatusBadge";
 import { requirePageContext } from "@/lib/auth/context";
 import { formatDate } from "@/lib/format";
 import { listScans } from "@/lib/services/scans";
+
 
 export default function ScansPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   return (
@@ -17,7 +17,6 @@ export default function ScansPage({ searchParams }: { searchParams: Promise<{ pa
 
 async function ScansContent({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   await io();
-
   const ctx = await requirePageContext("inventory:read");
   const sp = await searchParams;
   const { items, page, pageSize, total } = await listScans(ctx, { page: sp.page ?? "1", pageSize: "10" });
@@ -59,7 +58,7 @@ async function ScansContent({ searchParams }: { searchParams: Promise<{ page?: s
         </table>
       </div>
       <nav aria-label="Pagination" className="flex items-center justify-between text-sm">
-        <p className="text-muted">{total} scans · page {Math.min(page, pages)} of {pages}</p>
+        <p className="text-muted">{total} scans Â· page {Math.min(page, pages)} of {pages}</p>
         <div className="flex gap-2">
           {page > 1 && <Link href={`/scans?page=${page - 1}`} className={pagerClass}>Previous</Link>}
           {page < pages && <Link href={`/scans?page=${page + 1}`} className={pagerClass}>Next</Link>}
@@ -68,3 +67,4 @@ async function ScansContent({ searchParams }: { searchParams: Promise<{ page?: s
     </div>
   );
 }
+

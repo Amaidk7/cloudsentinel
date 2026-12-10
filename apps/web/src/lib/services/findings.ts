@@ -12,7 +12,7 @@ import { findingsQuerySchema } from "@/lib/validation/schemas";
  * Which findings may this person see?  ALWAYS limited to their organization.
  * Roles with findings:read see all; developers see only findings assigned to them.
  */
-function scope(ctx: AuthContext): Prisma.FindingWhereInput {
+export function findingScope(ctx: AuthContext): Prisma.FindingWhereInput {
   if (can(ctx.role, "findings:read")) return { organizationId: ctx.organizationId };
   if (can(ctx.role, "findings:read_assigned")) {
     return { organizationId: ctx.organizationId, tasks: { some: { assigneeId: ctx.userId } } };
@@ -21,7 +21,7 @@ function scope(ctx: AuthContext): Prisma.FindingWhereInput {
 }
 
 export async function listFindings(ctx: AuthContext, query: unknown) {
-  const base = scope(ctx);
+  const base = findingScope(ctx);
   const f = findingsQuerySchema.parse(query);
 
   const and: Prisma.FindingWhereInput[] = [base];
@@ -71,17 +71,20 @@ export async function listFindings(ctx: AuthContext, query: unknown) {
 }
 
 export async function getFinding(ctx: AuthContext, id: string) {
-  const base = scope(ctx);
+  const base = findingScope(ctx);
   // Both the id AND the caller's scope. Another organization's id gives a plain 404.
   const f = await prisma.finding.findFirst({
     where: { AND: [base, { id }] },
     include: {
       resource: { select: { resourceType: true, resourceKey: true, region: true } },
-      cloudAccount: { select: { displayName: true } },
+      cloudAccount: { select: { id: true, displayName: true, mode: true } },
       history: { orderBy: { createdAt: "asc" }, include: { actor: { select: { name: true } } } },
+      comments: { orderBy: { createdAt: "asc" }, include: { author: { select: { name: true } } } },
+      tasks: { take: 1, include: { assignee: { select: { id: true, name: true } } } },
     },
   });
   if (!f) throw notFound("Finding not found.");
+  const task = f.tasks[0] ?? null;
   return {
     id: f.id,
     ruleKey: f.ruleKey,
@@ -93,6 +96,16 @@ export async function getFinding(ctx: AuthContext, id: string) {
     evidence: redactMetadata(f.evidenceJson), // defence in depth: never return secrets
     resource: { type: f.resource.resourceType, key: f.resource.resourceKey, region: f.resource.region },
     accountName: f.cloudAccount.displayName,
+    accountId: f.cloudAccount.id,
+    accountMode: f.cloudAccount.mode,
+    acceptedUntil: f.acceptedUntil,
+    task: task && {
+      status: task.status,
+      dueAt: task.dueAt,
+      assigneeId: task.assignee?.id ?? null,
+      assigneeName: task.assignee?.name ?? null,
+    },
+    comments: f.comments.map((c) => ({ id: c.id, body: c.body, by: c.author.name, at: c.createdAt })),
     firstSeenAt: f.firstSeenAt,
     lastSeenAt: f.lastSeenAt,
     resolvedAt: f.resolvedAt,
@@ -110,7 +123,7 @@ export async function getFinding(ctx: AuthContext, id: string) {
 
 export async function getDashboardSummary(ctx: AuthContext) {
   assertCan(ctx.role, "dashboard:read");
-  const base = scope(ctx);
+  const base = findingScope(ctx);
   const seeInventory = can(ctx.role, "inventory:read");
 
   const [grouped, accepted, resolved, topRisks, resources, recentScans] = await Promise.all([

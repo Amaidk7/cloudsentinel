@@ -1,10 +1,8 @@
-
-import { NextResponse, connection } from "next/server";
+﻿import { connection, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 
-export async function GET() {
-  await connection();
 
+export async function GET() {
   try {
     await prisma.$queryRaw`SELECT 1`;
     return NextResponse.json({ status: "ok", database: "up" });
@@ -13,3 +11,4 @@ export async function GET() {
     return NextResponse.json({ status: "degraded", database: "down" }, { status: 503 });
   }
 }
+

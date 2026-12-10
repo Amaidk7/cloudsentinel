@@ -17,6 +17,7 @@ class FakeStore:
         self.error_summary = None
         self.resources_seen = None
         self.findings = {}  # fingerprint -> ExistingFinding
+        self.fixes = []
         self.history = []
         self._mode, self._account_exists, self._cancel = mode, account_exists, cancel
 
@@ -40,6 +41,12 @@ class FakeStore:
 
     def is_cancel_requested(self, scan_id):
         return self._cancel
+
+    def load_simulator_fixes(self, account_id):
+        return list(self.fixes)
+
+    def expire_accepted_risks(self, org, account_id):
+        return 0
 
     def resource_ids(self, account_id):
         return {(r["type"], r["key"]): f"res-{r['key']}" for r in self.saved}
@@ -174,3 +181,15 @@ def test_second_scan_creates_no_duplicate_finding_or_history():
     assert len(s.findings) == 1
     assert s.history == [("f-0", None, "OPEN")]  # still just one history entry
     assert [p for k, p in s.events if k == "findings_updated"][-1]["touched"] == 1
+
+
+def test_applied_simulator_fix_resolves_the_finding_on_rescan():
+    s = FakeStore()
+    run(s)  # vol-1 is unencrypted -> finding opened
+    assert s.history == [("f-0", None, "OPEN")]
+
+    s.fixes = [("EBS_ENCRYPTION_ENABLED", "vol-1")]  # someone clicked "simulate fix"
+    s.status = "QUEUED"
+    run(s)
+    assert s.history[-1] == ("f-0", "OPEN", "RESOLVED")
+    assert [p for k, p in s.events if k == "findings_updated"][-1]["resolved"] == 1

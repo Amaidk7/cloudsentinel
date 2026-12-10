@@ -7,6 +7,7 @@ from typing import Any, Callable, Optional
 from ..adapters.provider_interface import InventoryResult
 from ..engine import evaluate_resources
 from ..findings.reconcile import plan_finding_changes
+from ..simulator_fixes import apply_fixes
 from ..rules import FAIL, UNKNOWN
 from .jlog import log
 from .models import (
@@ -58,6 +59,10 @@ def run_scan(
             return RunResult("cancelled")
 
         inventory = inventory_loader(account.external_ref, job.region)
+        # Demo only: fixes people "applied" in the simulated cloud (see simulator_fixes.py).
+        fixes = store.load_simulator_fixes(job.cloud_account_id)
+        if fixes:
+            inventory.resources = apply_fixes(inventory.resources, fixes)
         store.set_progress(scan_id, 50)
         store.add_event(scan_id, "inventory_finished", {
             "resources": len(inventory.resources),
@@ -92,6 +97,9 @@ def run_scan(
 
         # Compare with stored findings (one row per fingerprint) and apply only the differences,
         # in ONE database transaction together with history and audit rows.
+        expired = store.expire_accepted_risks(job.organization_id, job.cloud_account_id)
+        if expired:
+            store.add_event(scan_id, "acceptances_expired", {"count": expired})
         existing = store.load_findings(job.organization_id, job.cloud_account_id)
         resource_ids = store.resource_ids(job.cloud_account_id)
         changes = plan_finding_changes(evaluations, existing, resource_ids)

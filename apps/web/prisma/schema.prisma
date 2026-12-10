@@ -67,6 +67,7 @@ model Organization {
   remediationTasks RemediationTask[]
   comments         Comment[]
   auditLogs        AuditLog[]
+  simulatorFixes   SimulatorFix[]
 
   @@map("organizations")
 }
@@ -114,6 +115,7 @@ model CloudAccount {
   resources    CloudResource[]
   scanJobs     ScanJob[]
   findings     Finding[]
+  simulatorFixes SimulatorFix[]
 
   @@index([organizationId])
   @@map("cloud_accounts")
@@ -210,6 +212,7 @@ model Finding {
   firstSeenAt      DateTime      @map("first_seen_at")
   lastSeenAt       DateTime      @map("last_seen_at")
   resolvedAt       DateTime?     @map("resolved_at")
+  acceptedUntil    DateTime?     @map("accepted_until")
 
   organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   cloudAccount CloudAccount      @relation(fields: [cloudAccountId], references: [id], onDelete: Restrict)
@@ -253,6 +256,7 @@ model RemediationTask {
   finding      Finding      @relation(fields: [findingId], references: [id], onDelete: Restrict)
   assignee     User?        @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
 
+  @@unique([findingId]) // one task per finding
   @@index([organizationId, status])
   @@map("remediation_tasks")
 }
@@ -288,4 +292,21 @@ model AuditLog {
 
   @@index([organizationId, createdAt])
   @@map("audit_logs")
+}
+
+// Demo only: "fixes" applied to a SIMULATED cloud. The worker patches the inventory with these.
+model SimulatorFix {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  cloudAccountId String   @map("cloud_account_id")
+  ruleKey        String   @map("rule_key")
+  resourceKey    String   @map("resource_key")
+  appliedById    String?  @map("applied_by_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  cloudAccount CloudAccount @relation(fields: [cloudAccountId], references: [id], onDelete: Restrict)
+
+  @@unique([cloudAccountId, ruleKey, resourceKey])
+  @@map("simulator_fixes")
 }
