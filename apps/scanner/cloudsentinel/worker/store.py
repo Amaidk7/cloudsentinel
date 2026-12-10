@@ -16,6 +16,7 @@ from psycopg.types.json import Jsonb
 
 from ..findings.reconcile import ExistingFinding, FindingChange
 from ..findings.redact import redact
+from ..findings.fingerprint import finding_fingerprint
 from .models import Account, ScanJobRow
 
 UTC_NOW = "(now() AT TIME ZONE 'utc')"
@@ -146,6 +147,138 @@ class PgStore:
         ).fetchall()
         return [(r[0], r[1]) for r in rows]
 
+
+    def migrate_simulator_resource_keys(
+        self,
+        account_id: str,
+        provider: str,
+        external_account_ref: str,
+        resources: list[dict],
+    ) -> int:
+        """Migrate legacy Moto security-group IDs to stable demo keys."""
+
+        stable_by_name = {
+            resource["config"]["GroupName"]: resource["key"]
+            for resource in resources
+            if resource.get("type") == "AWS::EC2::SecurityGroup"
+            and resource.get("config", {}).get("GroupName")
+            and resource["key"].startswith("demo-sg:")
+        }
+
+        fixes = self.load_simulator_fixes(account_id)
+        if not fixes or not stable_by_name:
+            return 0
+
+        old_keys = {resource_key for _, resource_key in fixes}
+        migrations = []
+
+        for old_key in old_keys:
+            if old_key.startswith("demo-sg:"):
+                continue
+
+            row = self.conn.execute(
+                """SELECT id, config_json ->> 'GroupName'
+                     FROM cloud_resources
+                    WHERE cloud_account_id = %s
+                      AND resource_type = 'AWS::EC2::SecurityGroup'
+                      AND resource_key = %s""",
+                (account_id, old_key),
+            ).fetchone()
+
+            if not row:
+                continue
+
+            resource_id, group_name = row
+            new_key = stable_by_name.get(group_name)
+
+            if not new_key or new_key == old_key:
+                continue
+
+            migrations.append((resource_id, old_key, new_key))
+
+        if not migrations:
+            return 0
+
+        with self.conn.transaction():
+            for resource_id, old_key, new_key in migrations:
+
+                collision = self.conn.execute(
+                    """SELECT id FROM cloud_resources
+                        WHERE cloud_account_id = %s
+                          AND resource_type = 'AWS::EC2::SecurityGroup'
+                          AND resource_key = %s
+                          AND id <> %s""",
+                    (account_id, new_key, resource_id),
+                ).fetchone()
+
+                if collision:
+                    raise ValueError("Security group resource key migration collision.")
+
+                linked = self.conn.execute(
+                    """SELECT id, rule_key FROM findings
+                        WHERE cloud_account_id = %s
+                          AND resource_id = %s""",
+                    (account_id, resource_id),
+                ).fetchall()
+
+                for finding_id, rule_key in linked:
+                    new_fingerprint = finding_fingerprint(
+                        provider,
+                        external_account_ref,
+                        "AWS::EC2::SecurityGroup",
+                        new_key,
+                        rule_key,
+                    )
+
+                    collision = self.conn.execute(
+                        """SELECT id FROM findings
+                            WHERE cloud_account_id = %s
+                              AND fingerprint = %s
+                              AND id <> %s""",
+                        (account_id, new_fingerprint, finding_id),
+                    ).fetchone()
+
+                    if collision:
+                        raise ValueError("Finding fingerprint migration collision.")
+
+                    self.conn.execute(
+                        "UPDATE findings SET fingerprint = %s WHERE id = %s",
+                        (new_fingerprint, finding_id),
+                    )
+
+                old_fixes = [
+                    rule_key for rule_key, resource_key in fixes
+                    if resource_key == old_key
+                ]
+
+                for rule_key in old_fixes:
+                    collision = self.conn.execute(
+                        """SELECT id FROM simulator_fixes
+                            WHERE cloud_account_id = %s
+                              AND rule_key = %s
+                              AND resource_key = %s""",
+                        (account_id, rule_key, new_key),
+                    ).fetchone()
+
+                    if collision:
+                        raise ValueError("Simulator fix migration collision.")
+
+                self.conn.execute(
+                    """UPDATE cloud_resources
+                          SET resource_key = %s
+                        WHERE id = %s""",
+                    (new_key, resource_id),
+                )
+
+                self.conn.execute(
+                    """UPDATE simulator_fixes
+                          SET resource_key = %s
+                        WHERE cloud_account_id = %s
+                          AND resource_key = %s""",
+                    (new_key, account_id, old_key),
+                )
+
+        return len(migrations)
     def expire_accepted_risks(self, organization_id: str, account_id: str) -> int:
         """Accepted risks with a passed expiry date go back to OPEN (and are visible again)."""
         with self.conn.transaction():

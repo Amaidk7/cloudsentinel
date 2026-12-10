@@ -1,4 +1,5 @@
-﻿import { Suspense } from "react";
+﻿
+import { Suspense } from "react";
 import { io } from "next/cache";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -18,10 +19,19 @@ import {
   acceptRiskAction, assignAction, commentAction, markFixedAction, simulateFixAction, statusAction,
 } from "./actions";
 
-
 const input = "w-full rounded-md border border-line bg-surface px-3 py-2 text-sm";
 
-export default async function FindingDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default function FindingDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  return (
+    <Suspense fallback={<p className="p-8">Loading finding...</p>}>
+      <FindingDetailContent params={params} />
+    </Suspense>
+  );
+}
+
+async function FindingDetailContent({ params }: { params: Promise<{ id: string }> }) {
+  await io();
+
   const ctx = await requirePageContext();
   const { id } = await params;
 
@@ -45,12 +55,12 @@ export default async function FindingDetailPage({ params }: { params: Promise<{ 
   return (
     <div className="space-y-6">
       <div>
-        <Link href="/findings" className="text-sm font-medium text-accent hover:underline">â† All findings</Link>
+        <Link href="/findings" className="text-sm font-medium text-accent hover:underline">← All findings</Link>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight">{f.title}</h1>
         <div className="mt-3 flex flex-wrap items-center gap-4">
           <SeverityBadge severity={f.severity} />
           <StatusBadge status={f.status} />
-          <span className="font-mono text-xs text-muted">{f.ruleKey} Â· v{f.ruleVersion}</span>
+          <span className="font-mono text-xs text-muted">{f.ruleKey} · v{f.ruleVersion}</span>
         </div>
       </div>
 
@@ -77,14 +87,14 @@ export default async function FindingDetailPage({ params }: { params: Promise<{ 
               {f.comments.length === 0 && <li className="px-5 py-4 text-sm text-muted">No comments yet.</li>}
               {f.comments.map((c) => (
                 <li key={c.id} className="px-5 py-3 text-sm">
-                  <p className="text-muted"><span className="font-medium text-ink">{c.by}</span> Â· {formatDate(c.at)}</p>
+                  <p className="text-muted"><span className="font-medium text-ink">{c.by}</span> · {formatDate(c.at)}</p>
                   <p className="mt-1 whitespace-pre-wrap">{c.body}</p>
                 </li>
               ))}
             </ul>
             {canComment && (
               <div className="border-t border-line p-5">
-                <ActionForm action={commentAction.bind(null, f.id)} submitLabel="Add comment" pendingLabel="Postingâ€¦">
+                <ActionForm action={commentAction.bind(null, f.id)} submitLabel="Add comment" pendingLabel="Posting…">
                   <label className="block text-sm">
                     <span className="mb-1 block font-medium">Add a comment</span>
                     <textarea name="body" required maxLength={2000} rows={3} className={input} />
@@ -103,9 +113,9 @@ export default async function FindingDetailPage({ params }: { params: Promise<{ 
                     <span className="font-medium">
                       {h.from === h.to
                         ? "Note"
-                        : `${h.from ? `${h.from.replace("_", " ").toLowerCase()} â†’ ` : "Created as "}${h.to.replace("_", " ").toLowerCase()}`}
+                        : `${h.from ? `${h.from.replace("_", " ").toLowerCase()} → ` : "Created as "}${h.to.replace("_", " ").toLowerCase()}`}
                     </span>
-                    <span className="text-muted"> Â· {h.by} Â· {formatDate(h.at)}</span>
+                    <span className="text-muted"> · {h.by} · {formatDate(h.at)}</span>
                   </p>
                   {h.note && <p className="mt-0.5 text-muted">{h.note}</p>}
                 </li>
@@ -136,13 +146,13 @@ export default async function FindingDetailPage({ params }: { params: Promise<{ 
             <p className="text-sm">
               <span className="text-muted">Assigned to: </span>
               {f.task?.assigneeName ?? "nobody yet"}
-              {f.task?.dueAt && <span className="text-muted"> Â· due {formatDate(f.task.dueAt).replace(/, \d\d:\d\d UTC$/, "")}</span>}
+              {f.task?.dueAt && <span className="text-muted"> · due {formatDate(f.task.dueAt).replace(/, \d\d:\d\d UTC$/, "")}</span>}
             </p>
             {waiting && <p role="status" className="rounded-md border border-med/40 bg-med/10 p-3 text-sm">Fix submitted. Waiting for a re-scan to verify it.</p>}
             {f.status === "RESOLVED" && <p role="status" className="rounded-md border border-accent/40 bg-accent/10 p-3 text-sm">A scan verified that this is fixed.</p>}
 
             {canTriage && workable && (
-              <ActionForm action={assignAction.bind(null, f.id)} submitLabel="Assign" pendingLabel="Assigningâ€¦" tone="quiet">
+              <ActionForm action={assignAction.bind(null, f.id)} submitLabel="Assign" pendingLabel="Assigning…" tone="quiet">
                 <label className="block text-sm">
                   <span className="mb-1 block font-medium">Assign to</span>
                   <select name="assigneeId" required defaultValue={f.task?.assigneeId ?? ""} className={input}>
@@ -158,13 +168,13 @@ export default async function FindingDetailPage({ params }: { params: Promise<{ 
             )}
 
             {(canTriage || canRemediate) && (f.status === "OPEN" || f.status === "REOPENED") && (
-              <ActionForm action={statusAction.bind(null, f.id, "ACKNOWLEDGED")} submitLabel="Acknowledge" pendingLabel="Savingâ€¦" tone="quiet" />
+              <ActionForm action={statusAction.bind(null, f.id, "ACKNOWLEDGED")} submitLabel="Acknowledge" pendingLabel="Saving…" tone="quiet" />
             )}
             {(canTriage || canRemediate) && ["OPEN", "ACKNOWLEDGED", "REOPENED"].includes(f.status) && (
-              <ActionForm action={statusAction.bind(null, f.id, "IN_PROGRESS")} submitLabel="Start working on it" pendingLabel="Savingâ€¦" tone="quiet" />
+              <ActionForm action={statusAction.bind(null, f.id, "IN_PROGRESS")} submitLabel="Start working on it" pendingLabel="Saving…" tone="quiet" />
             )}
             {canRemediate && workable && (
-              <ActionForm action={markFixedAction.bind(null, f.id)} submitLabel="I fixed this. Ask for verification" pendingLabel="Savingâ€¦" />
+              <ActionForm action={markFixedAction.bind(null, f.id)} submitLabel="I fixed this. Ask for verification" pendingLabel="Saving…" />
             )}
             {canScan && f.status !== "RESOLVED" && f.status !== "ACCEPTED_RISK" && (
               <StartScanButton accountId={f.accountId} label="Re-scan to verify" compact />
@@ -174,7 +184,7 @@ export default async function FindingDetailPage({ params }: { params: Promise<{ 
               <details className="text-sm">
                 <summary className="cursor-pointer font-medium">Accept this risk</summary>
                 <div className="mt-3">
-                  <ActionForm action={acceptRiskAction.bind(null, f.id)} submitLabel="Accept risk" pendingLabel="Savingâ€¦" tone="quiet">
+                  <ActionForm action={acceptRiskAction.bind(null, f.id)} submitLabel="Accept risk" pendingLabel="Saving…" tone="quiet">
                     <label className="block">
                       <span className="mb-1 block font-medium">Reason (required)</span>
                       <textarea name="reason" required minLength={5} maxLength={500} rows={2} className={input} />
@@ -188,7 +198,7 @@ export default async function FindingDetailPage({ params }: { params: Promise<{ 
               </details>
             )}
             {canAccept && f.status === "ACCEPTED_RISK" && (
-              <ActionForm action={statusAction.bind(null, f.id, "OPEN")} submitLabel="Withdraw risk acceptance" pendingLabel="Savingâ€¦" tone="quiet" />
+              <ActionForm action={statusAction.bind(null, f.id, "OPEN")} submitLabel="Withdraw risk acceptance" pendingLabel="Saving…" tone="quiet" />
             )}
           </section>
 
@@ -199,7 +209,7 @@ export default async function FindingDetailPage({ params }: { params: Promise<{ 
                 This account is simulated. Pretend you fixed the problem in the cloud, then run a scan to watch CloudSentinel verify it.
               </p>
               <div className="mt-3">
-                <ActionForm action={simulateFixAction.bind(null, f.id)} submitLabel="Apply fix in demo cloud" pendingLabel="Applyingâ€¦" tone="quiet" />
+                <ActionForm action={simulateFixAction.bind(null, f.id)} submitLabel="Apply fix in demo cloud" pendingLabel="Applying…" tone="quiet" />
               </div>
             </section>
           )}
@@ -208,4 +218,3 @@ export default async function FindingDetailPage({ params }: { params: Promise<{ 
     </div>
   );
 }
-

@@ -60,6 +60,12 @@ def run_scan(
 
         inventory = inventory_loader(account.external_ref, job.region)
         # Demo only: fixes people "applied" in the simulated cloud (see simulator_fixes.py).
+        store.migrate_simulator_resource_keys(
+            job.cloud_account_id,
+            account.provider,
+            account.external_ref,
+            inventory.resources,
+        )
         fixes = store.load_simulator_fixes(job.cloud_account_id)
         if fixes:
             inventory.resources = apply_fixes(inventory.resources, fixes)

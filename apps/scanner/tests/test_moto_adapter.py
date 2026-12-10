@@ -3,6 +3,7 @@ import pytest
 
 pytest.importorskip("moto")
 
+from cloudsentinel.worker.simulator import load_simulated_inventory
 from moto import mock_aws  # noqa: E402
 
 from cloudsentinel.adapters.moto_adapter import MotoAwsAdapter  # noqa: E402
@@ -71,3 +72,26 @@ def test_one_failing_service_gives_partial_result(seeded, monkeypatch):
     assert inv.errors == {"rds": "RuntimeError"} and not inv.complete
     assert any(r["type"] == "AWS::S3::Bucket" for r in inv.resources)  # others survive
     assert not any(r["type"] == "AWS::RDS::DBInstance" for r in inv.resources)
+
+
+
+
+def test_simulated_inventory_security_group_keys_are_stable_across_sessions():
+    first = load_simulated_inventory(DEMO_ACCOUNT_REF, DEMO_REGION)
+    second = load_simulated_inventory(DEMO_ACCOUNT_REF, DEMO_REGION)
+
+    def security_group_keys(inv):
+        return {
+            r["config"]["GroupName"]: r["key"]
+            for r in inv.resources
+            if r["type"] == "AWS::EC2::SecurityGroup"
+        }
+
+    expected = {
+        "demo-open-sg": f"demo-sg:{DEMO_REGION}:demo-open-sg",
+        "demo-restricted-sg": f"demo-sg:{DEMO_REGION}:demo-restricted-sg",
+        "default": f"demo-sg:{DEMO_REGION}:default",
+    }
+
+    assert security_group_keys(first) == expected
+    assert security_group_keys(second) == expected

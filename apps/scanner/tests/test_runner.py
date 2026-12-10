@@ -45,6 +45,12 @@ class FakeStore:
     def load_simulator_fixes(self, account_id):
         return list(self.fixes)
 
+
+    def migrate_simulator_resource_keys(
+        self, account_id, provider, external_account_ref, resources
+    ):
+        return 0
+
     def expire_accepted_risks(self, org, account_id):
         return 0
 

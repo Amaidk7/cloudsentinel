@@ -1,4 +1,5 @@
-﻿import { Suspense } from "react";
+﻿
+import { Suspense } from "react";
 import { io } from "next/cache";
 import Link from "next/link";
 import SeverityBadge from "@/components/SeverityBadge";
@@ -9,8 +10,17 @@ import { formatDate } from "@/lib/format";
 import { can } from "@/lib/permissions";
 import { listTasks } from "@/lib/services/remediation";
 
+export default function RemediationPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
+  return (
+    <Suspense fallback={<p className="p-8">Loading remediation...</p>}>
+      <RemediationContent searchParams={searchParams} />
+    </Suspense>
+  );
+}
 
-export default async function RemediationPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
+async function RemediationContent({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
+  await io();
+
   const ctx = await requirePageContext();
   const sp = await searchParams;
   const { items, total, page, pageSize } = await listTasks(ctx, { page: sp.page ?? "1", pageSize: "15" });
@@ -59,7 +69,7 @@ export default async function RemediationPage({ searchParams }: { searchParams: 
                   <td className="px-5 py-4"><SeverityBadge severity={t.finding.severity} /></td>
                   <td className="px-5 py-4">{t.assigneeName ?? "Unassigned"}</td>
                   <td className="px-5 py-4">
-                    {t.dueAt ? formatDate(t.dueAt).replace(/, \d\d:\d\d UTC$/, "") : "â€”"}
+                    {t.dueAt ? formatDate(t.dueAt).replace(/, \d\d:\d\d UTC$/, "") : "—"}
                     {overdue && <span className="ml-2 text-xs font-medium text-crit">Overdue</span>}
                   </td>
                   <td className="px-5 py-4">
@@ -77,7 +87,7 @@ export default async function RemediationPage({ searchParams }: { searchParams: 
       </div>
 
       <nav aria-label="Pagination" className="flex items-center justify-between text-sm">
-        <p className="text-muted">{total} tasks Â· page {Math.min(page, pages)} of {pages}</p>
+        <p className="text-muted">{total} tasks · page {Math.min(page, pages)} of {pages}</p>
         <div className="flex gap-2">
           {page > 1 && <Link href={`/remediation?page=${page - 1}`} className={pagerClass}>Previous</Link>}
           {page < pages && <Link href={`/remediation?page=${page + 1}`} className={pagerClass}>Next</Link>}
@@ -86,4 +96,3 @@ export default async function RemediationPage({ searchParams }: { searchParams: 
     </div>
   );
 }
-
