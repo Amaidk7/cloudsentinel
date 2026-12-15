@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import ScanProgress, { type ScanView } from "@/components/ScanProgress";
@@ -7,7 +8,11 @@ import { can } from "@/lib/permissions";
 import { getScan } from "@/lib/services/scans";
 import { io } from "next/cache";
 
-export default async function ScanDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default function ScanDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  return <Suspense fallback={<p className="text-sm text-muted">Loading details...</p>}><ScanDetailPageContent params={params} /></Suspense>;
+}
+
+async function ScanDetailPageContent({ params }: { params: Promise<{ id: string }> }) {
   await io();
   const ctx = await requirePageContext("inventory:read");
   const { id } = await params;

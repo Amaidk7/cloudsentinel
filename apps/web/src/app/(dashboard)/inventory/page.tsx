@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import DemoBadge from "@/components/DemoBadge";
 import { prisma } from "@/lib/db";
@@ -9,7 +10,10 @@ const PAGE_SIZE = 10;
 
 type Params = { q?: string; type?: string; page?: string };
 
-export default async function InventoryPage({ searchParams }: { searchParams: Promise<Params> }) {
+export default function InventoryPage({ searchParams }: { searchParams: Promise<Params> }) {
+  return <Suspense fallback={<p className="text-sm text-muted">Loading inventory...</p>}><InventoryPageContent searchParams={searchParams} /></Suspense>;
+}
+async function InventoryPageContent({ searchParams }: { searchParams: Promise<Params> }) {
   await io();
   const ctx = await requirePageContext("inventory:read");
   const sp = await searchParams;

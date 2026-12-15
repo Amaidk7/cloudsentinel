@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import ActionForm from "@/components/finding/ActionForm";
@@ -19,7 +20,11 @@ import { io } from "next/cache";
 
 const input = "w-full rounded-md border border-line bg-surface px-3 py-2 text-sm";
 
-export default async function FindingDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default function FindingDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  return <Suspense fallback={<p className="text-sm text-muted">Loading details...</p>}><FindingDetailPageContent params={params} /></Suspense>;
+}
+
+async function FindingDetailPageContent({ params }: { params: Promise<{ id: string }> }) {
   await io();
   const ctx = await requirePageContext();
   const { id } = await params;

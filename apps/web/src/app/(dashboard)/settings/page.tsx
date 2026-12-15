@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import AddMemberForm from "@/components/auth/AddMemberForm";
 import ResetSimulatorForm from "@/components/finding/ResetSimulatorForm";
 import { requirePageContext } from "@/lib/auth/context";
@@ -5,7 +6,10 @@ import { canAssignRole, ROLE_LABEL, ROLES } from "@/lib/permissions";
 import { listMembers } from "@/lib/services/members";
 import { io } from "next/cache";
 
-export default async function SettingsPage() {
+export default function SettingsPage() {
+  return <Suspense fallback={<p className="text-sm text-muted">Loading settings...</p>}><SettingsPageContent /></Suspense>;
+}
+async function SettingsPageContent() {
   await io();
   const ctx = await requirePageContext("members:manage");
   const members = await listMembers(ctx);

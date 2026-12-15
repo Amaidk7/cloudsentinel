@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import PostureBar from "@/components/PostureBar";
 import ScanStatusBadge from "@/components/ScanStatusBadge";
@@ -9,7 +10,10 @@ import { getAnalytics } from "@/lib/services/analytics";
 import { getDashboardSummary } from "@/lib/services/findings";
 import { io } from "next/cache";
 
-export default async function OverviewPage() {
+export default function OverviewPage() {
+  return <Suspense fallback={<p className="text-sm text-muted">Loading dashboard...</p>}><OverviewPageContent /></Suspense>;
+}
+async function OverviewPageContent() {
   await io();
   const ctx = await requirePageContext("dashboard:read");
   const [s, analytics] = await Promise.all([getDashboardSummary(ctx), getAnalytics(ctx)]);

@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import DemoBadge from "@/components/DemoBadge";
 import { requirePageContext } from "@/lib/auth/context";
 import { can } from "@/lib/permissions";
@@ -6,7 +7,10 @@ import StartScanButton from "@/components/StartScanButton";
 import { createDemoAccountAction } from "./actions";
 import { io } from "next/cache";
 
-export default async function CloudAccountsPage() {
+export default function CloudAccountsPage() {
+  return <Suspense fallback={<p className="text-sm text-muted">Loading cloud accounts...</p>}><CloudAccountsPageContent /></Suspense>;
+}
+async function CloudAccountsPageContent() {
   await io();
   const ctx = await requirePageContext("inventory:read");
   const accounts = await listCloudAccounts(ctx);

@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { requirePageContext } from "@/lib/auth/context";
 import { auditLabel } from "@/lib/audit-labels";
@@ -14,7 +15,10 @@ function details(metadata: unknown): string {
     .join(" · ");
 }
 
-export default async function AuditPage({ searchParams }: { searchParams: Promise<{ action?: string; page?: string }> }) {
+export default function AuditPage({ searchParams }: { searchParams: Promise<{ action?: string; page?: string }> }) {
+  return <Suspense fallback={<p className="text-sm text-muted">Loading audit logs...</p>}><AuditPageContent searchParams={searchParams} /></Suspense>;
+}
+async function AuditPageContent({ searchParams }: { searchParams: Promise<{ action?: string; page?: string }> }) {
   await io();
   const ctx = await requirePageContext("audit:read");
   const sp = await searchParams;

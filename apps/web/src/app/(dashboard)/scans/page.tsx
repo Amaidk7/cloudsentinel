@@ -3,9 +3,18 @@ import ScanStatusBadge from "@/components/ScanStatusBadge";
 import { requirePageContext } from "@/lib/auth/context";
 import { formatDate } from "@/lib/format";
 import { listScans } from "@/lib/services/scans";
+import { Suspense } from "react";
 import { io } from "next/cache";
 
-export default async function ScansPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
+export default function ScansPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
+  return (
+    <Suspense fallback={<p className="text-sm text-muted">Loading scans...</p>}>
+      <ScansContent searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function ScansContent({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   await io();
   const ctx = await requirePageContext("inventory:read");
   const sp = await searchParams;

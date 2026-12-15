@@ -2,9 +2,22 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import LoginForm from "@/components/auth/LoginForm";
 import { getContext } from "@/lib/auth/context";
+import { Suspense } from "react";
+import { io } from "next/cache";
 
-export default async function LoginPage() {
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<p className="text-sm text-muted">Loading...</p>}>
+      <LoginContent />
+    </Suspense>
+  );
+}
+
+async function LoginContent() {
+  await io();
+
   if (await getContext()) redirect("/dashboard");
+
   return (
     <>
       <h1 className="mb-5 text-xl font-semibold">Sign in</h1>

@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import SeverityBadge from "@/components/SeverityBadge";
 import StatusBadge from "@/components/StatusBadge";
@@ -11,7 +12,10 @@ import { io } from "next/cache";
 
 const PAGE_SIZE = "15";
 
-export default async function FindingsPage({
+export default function FindingsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  return <Suspense fallback={<p className="text-sm text-muted">Loading findings...</p>}><FindingsPageContent searchParams={searchParams} /></Suspense>;
+}
+async function FindingsPageContent({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | undefined>>;
