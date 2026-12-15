@@ -132,6 +132,10 @@ model CloudResource {
   tagsJson       Json     @default("{}") @map("tags_json")
   fingerprint    String
   lastSeenAt     DateTime @map("last_seen_at")
+  // Set when a COMPLETE scan no longer finds the resource. Cleared if it comes back.
+  missingSince   DateTime? @map("missing_since")
+  // Configuration (fingerprint) we last FINISHED evaluating. Incremental scans compare against this.
+  evaluatedFingerprint String? @map("evaluated_fingerprint")
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   cloudAccount CloudAccount @relation(fields: [cloudAccountId], references: [id], onDelete: Restrict)

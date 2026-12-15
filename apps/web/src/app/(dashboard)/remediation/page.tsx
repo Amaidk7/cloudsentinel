@@ -1,6 +1,3 @@
-﻿
-import { Suspense } from "react";
-import { io } from "next/cache";
 import Link from "next/link";
 import SeverityBadge from "@/components/SeverityBadge";
 import StatusBadge from "@/components/StatusBadge";
@@ -9,18 +6,10 @@ import { requirePageContext } from "@/lib/auth/context";
 import { formatDate } from "@/lib/format";
 import { can } from "@/lib/permissions";
 import { listTasks } from "@/lib/services/remediation";
+import { io } from "next/cache";
 
-export default function RemediationPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
-  return (
-    <Suspense fallback={<p className="p-8">Loading remediation...</p>}>
-      <RemediationContent searchParams={searchParams} />
-    </Suspense>
-  );
-}
-
-async function RemediationContent({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
+export default async function RemediationPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   await io();
-
   const ctx = await requirePageContext();
   const sp = await searchParams;
   const { items, total, page, pageSize } = await listTasks(ctx, { page: sp.page ?? "1", pageSize: "15" });

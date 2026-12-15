@@ -1,23 +1,13 @@
-﻿import { Suspense } from "react";
-import { io } from "next/cache";
 import DemoBadge from "@/components/DemoBadge";
 import { requirePageContext } from "@/lib/auth/context";
 import { can } from "@/lib/permissions";
 import { listCloudAccounts } from "@/lib/services/accounts";
 import StartScanButton from "@/components/StartScanButton";
 import { createDemoAccountAction } from "./actions";
+import { io } from "next/cache";
 
-export default function CloudAccountsPage() {
-  return (
-    <Suspense fallback={<p className="text-sm text-muted">Loading cloud accounts...</p>}>
-      <CloudAccountsContent />
-    </Suspense>
-  );
-}
-
-async function CloudAccountsContent() {
+export default async function CloudAccountsPage() {
   await io();
-
   const ctx = await requirePageContext("inventory:read");
   const accounts = await listCloudAccounts(ctx);
   const canManage = can(ctx.role, "accounts:manage");
@@ -47,9 +37,17 @@ async function CloudAccountsContent() {
             <dt className="text-muted">Resources</dt><dd>{a._count.resources}</dd>
           </dl>
           {canScan ? (
-            <StartScanButton accountId={a.id} />
+            <div className="mt-6 flex flex-wrap items-start gap-3">
+              <StartScanButton accountId={a.id} compact />
+              <StartScanButton accountId={a.id} compact mode="INCREMENTAL" label="Quick scan" />
+            </div>
           ) : (
             <p className="mt-6 text-sm text-muted">Your role cannot start scans.</p>
+          )}
+          {canScan && (
+            <p className="mt-3 text-xs text-muted">
+              A quick scan re-checks only resources that changed. It becomes a full scan if there is no recent full scan.
+            </p>
           )}
         </section>
       ))}

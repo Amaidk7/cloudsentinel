@@ -8,6 +8,7 @@ export interface ScanView {
   status: string;
   progress: number;
   region: string;
+  scanMode: string;
   attempts: number;
   accountName: string;
   resourcesSeen: number;
@@ -29,7 +30,13 @@ function describe(e: ScanView["events"][number]): string {
     case "inventory_started": return "Reading the cloud configuration";
     case "inventory_finished": return `Configuration read (${num(e.payload, "resources") ?? 0} resources)`;
     case "resources_saved": return `Inventory saved (${num(e.payload, "count") ?? 0} resources)`;
-    case "rules_evaluated": return `Security rules checked (${num(e.payload, "failing") ?? 0} failing checks)`;
+    case "rules_evaluated": {
+      const skipped = num(e.payload, "skipped_unchanged") ?? 0;
+      return `Security rules checked (${num(e.payload, "failing") ?? 0} failing checks${skipped ? `, ${skipped} unchanged resources skipped` : ""})`;
+    }
+    case "resources_missing":
+      return `${num(e.payload, "missing") ?? 0} resources no longer exist (${num(e.payload, "findings_resolved") ?? 0} findings resolved)`;
+    case "acceptances_expired": return `${num(e.payload, "count") ?? 0} risk acceptances expired`;
     case "findings_updated":
       return `Findings updated (${num(e.payload, "created") ?? 0} new, ${num(e.payload, "reopened") ?? 0} reopened, ${num(e.payload, "resolved") ?? 0} resolved)`;
     case "retry_scheduled": return "Temporary problem. Retrying shortly";
@@ -87,7 +94,7 @@ export default function ScanProgress({ initial, canCancel }: { initial: ScanView
       <div className="rounded-lg border border-line bg-surface p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <ScanStatusBadge status={scan.status} />
-          <span className="text-sm text-muted">{scan.accountName} · {scan.region} · attempt {Math.max(scan.attempts, 1)}</span>
+          <span className="text-sm text-muted">{scan.scanMode === "INCREMENTAL" ? "Quick scan" : "Full scan"} · {scan.accountName} · {scan.region} · attempt {Math.max(scan.attempts, 1)}</span>
         </div>
 
         <div className="mt-4 flex items-center gap-3">

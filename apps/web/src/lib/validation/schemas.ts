@@ -30,7 +30,7 @@ export const createAccountSchema = z.object({ kind: z.literal("DEMO") });
 
 // Only us-east-1 for now: the synthetic Moto fixtures are built for that region.
 export const startScanSchema = z.object({
-  scanMode: z.literal("FULL").default("FULL"), // "INCREMENTAL" arrives in Stage 8
+  scanMode: z.enum(["FULL", "INCREMENTAL"]).default("FULL"),
   region: z.enum(["us-east-1"]).default("us-east-1"),
 });
 

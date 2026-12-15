@@ -15,8 +15,8 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from ..findings.reconcile import ExistingFinding, FindingChange
-from ..findings.redact import redact
 from ..findings.fingerprint import finding_fingerprint
+from ..findings.redact import redact
 from .models import Account, ScanJobRow
 
 UTC_NOW = "(now() AT TIME ZONE 'utc')"
@@ -85,7 +85,8 @@ class PgStore:
                      config_json = EXCLUDED.config_json,
                      tags_json = EXCLUDED.tags_json,
                      fingerprint = EXCLUDED.fingerprint,
-                     last_seen_at = EXCLUDED.last_seen_at"""
+                     last_seen_at = EXCLUDED.last_seen_at,
+                     missing_since = NULL"""
         rows = [
             (uuid.uuid4().hex, organization_id, account_id, r["type"], r["key"], r["region"],
              Jsonb(r["config"]), Jsonb(r.get("tags", {})), r["fingerprint"])
@@ -140,6 +141,59 @@ class PgStore:
         ).fetchall()
         return [r[0] for r in rows]
 
+    # ---------- incremental scans / missing resources ----------
+    def load_evaluated_fingerprints(self, account_id: str) -> dict[tuple[str, str], str]:
+        """The configuration each resource had when we LAST FINISHED evaluating it."""
+        rows = self.conn.execute(
+            """SELECT resource_type, resource_key, evaluated_fingerprint FROM cloud_resources
+                WHERE cloud_account_id = %s AND evaluated_fingerprint IS NOT NULL""",
+            (account_id,),
+        ).fetchall()
+        return {(r[0], r[1]): r[2] for r in rows}
+
+    def mark_missing_resources(self, organization_id: str, account_id: str,
+                               seen: list[tuple[str, str]]) -> dict[str, int]:
+        """Call ONLY after a complete inventory. Resources not seen are marked missing, and their
+        open findings are resolved (the thing no longer exists)."""
+        if not seen:
+            return {"missing": 0, "findings_resolved": 0}  # never treat "nothing came back" as "all deleted"
+        keys = [f"{t}|{k}" for t, k in seen]
+        resolved = 0
+        with self.conn.transaction():
+            rows = self.conn.execute(
+                f"""UPDATE cloud_resources SET missing_since = {UTC_NOW}
+                     WHERE cloud_account_id = %s AND missing_since IS NULL
+                       AND NOT ((resource_type || '|' || resource_key) = ANY(%s))
+                 RETURNING id""",
+                (account_id, keys),
+            ).fetchall()
+            missing_ids = [r[0] for r in rows]
+            if missing_ids:
+                closed = self.conn.execute(
+                    f"""WITH old AS (
+                           SELECT id, status FROM findings
+                            WHERE cloud_account_id = %s AND resource_id = ANY(%s)
+                              AND status IN ('OPEN'::"FindingStatus", 'ACKNOWLEDGED'::"FindingStatus",
+                                             'IN_PROGRESS'::"FindingStatus", 'REOPENED'::"FindingStatus",
+                                             'ACCEPTED_RISK'::"FindingStatus")
+                             FOR UPDATE)
+                        UPDATE findings f
+                           SET status = 'RESOLVED'::"FindingStatus", resolved_at = {UTC_NOW}, last_seen_at = {UTC_NOW}
+                          FROM old WHERE f.id = old.id
+                        RETURNING f.id, old.status::text, f.rule_key, f.severity::text""",
+                    (account_id, missing_ids),
+                ).fetchall()
+                for fid, old_status, rule_key, severity in closed:
+                    self._history(fid, old_status, "RESOLVED",
+                                  "The resource no longer exists (confirmed by a complete inventory).")
+                    self._audit(organization_id, "finding.resolved", fid,
+                                {"rule_key": rule_key, "severity": severity, "reason": "resource_missing"})
+                    self.conn.execute(
+                        """UPDATE remediation_tasks SET status = 'DONE'::"TaskStatus"
+                            WHERE finding_id = %s AND status <> 'DONE'::"TaskStatus" """, (fid,))
+                resolved = len(closed)
+        return {"missing": len(missing_ids), "findings_resolved": resolved}
+
     # ---------- findings ----------
     def load_simulator_fixes(self, account_id: str) -> list[tuple[str, str]]:
         rows = self.conn.execute(
@@ -148,137 +202,90 @@ class PgStore:
         return [(r[0], r[1]) for r in rows]
 
 
+    
     def migrate_simulator_resource_keys(
         self,
         account_id: str,
         provider: str,
-        external_account_ref: str,
+        external_ref: str,
         resources: list[dict],
     ) -> int:
-        """Migrate legacy Moto security-group IDs to stable demo keys."""
-
-        stable_by_name = {
-            resource["config"]["GroupName"]: resource["key"]
-            for resource in resources
-            if resource.get("type") == "AWS::EC2::SecurityGroup"
-            and resource.get("config", {}).get("GroupName")
-            and resource["key"].startswith("demo-sg:")
-        }
-
-        fixes = self.load_simulator_fixes(account_id)
-        if not fixes or not stable_by_name:
-            return 0
-
-        old_keys = {resource_key for _, resource_key in fixes}
-        migrations = []
-
-        for old_key in old_keys:
-            if old_key.startswith("demo-sg:"):
-                continue
-
-            row = self.conn.execute(
-                """SELECT id, config_json ->> 'GroupName'
-                     FROM cloud_resources
-                    WHERE cloud_account_id = %s
-                      AND resource_type = 'AWS::EC2::SecurityGroup'
-                      AND resource_key = %s""",
-                (account_id, old_key),
-            ).fetchone()
-
-            if not row:
-                continue
-
-            resource_id, group_name = row
-            new_key = stable_by_name.get(group_name)
-
-            if not new_key or new_key == old_key:
-                continue
-
-            migrations.append((resource_id, old_key, new_key))
-
-        if not migrations:
-            return 0
+        """Migrate legacy simulated security-group IDs to stable demo keys."""
+        migrated = 0
 
         with self.conn.transaction():
-            for resource_id, old_key, new_key in migrations:
+            for resource in resources:
+                if resource["type"] != "AWS::EC2::SecurityGroup":
+                    continue
 
-                collision = self.conn.execute(
-                    """SELECT id FROM cloud_resources
-                        WHERE cloud_account_id = %s
-                          AND resource_type = 'AWS::EC2::SecurityGroup'
-                          AND resource_key = %s
-                          AND id <> %s""",
-                    (account_id, new_key, resource_id),
-                ).fetchone()
+                group_name = resource.get("config", {}).get("GroupName")
+                new_key = resource["key"]
 
-                if collision:
-                    raise ValueError("Security group resource key migration collision.")
+                if not group_name or not new_key.startswith("demo-sg:"):
+                    continue
 
-                linked = self.conn.execute(
-                    """SELECT id, rule_key FROM findings
-                        WHERE cloud_account_id = %s
-                          AND resource_id = %s""",
-                    (account_id, resource_id),
+                old_rows = self.conn.execute(
+                    """SELECT id, resource_key
+                       FROM cloud_resources
+                       WHERE cloud_account_id = %s
+                         AND resource_type = %s
+                         AND resource_key <> %s
+                         AND config_json->>'GroupName' = %s""",
+                    (account_id, resource["type"], new_key, group_name),
                 ).fetchall()
 
-                for finding_id, rule_key in linked:
-                    new_fingerprint = finding_fingerprint(
-                        provider,
-                        external_account_ref,
-                        "AWS::EC2::SecurityGroup",
-                        new_key,
-                        rule_key,
-                    )
-
+                for resource_id, old_key in old_rows:
                     collision = self.conn.execute(
-                        """SELECT id FROM findings
-                            WHERE cloud_account_id = %s
-                              AND fingerprint = %s
-                              AND id <> %s""",
-                        (account_id, new_fingerprint, finding_id),
+                        """SELECT id FROM cloud_resources
+                           WHERE cloud_account_id = %s
+                             AND resource_type = %s
+                             AND resource_key = %s""",
+                        (account_id, resource["type"], new_key),
                     ).fetchone()
 
                     if collision:
-                        raise ValueError("Finding fingerprint migration collision.")
+                        continue
 
                     self.conn.execute(
-                        "UPDATE findings SET fingerprint = %s WHERE id = %s",
-                        (new_fingerprint, finding_id),
+                        """UPDATE cloud_resources
+                           SET resource_key = %s
+                           WHERE id = %s""",
+                        (new_key, resource_id),
                     )
 
-                old_fixes = [
-                    rule_key for rule_key, resource_key in fixes
-                    if resource_key == old_key
-                ]
+                    findings = self.conn.execute(
+                        """SELECT id, rule_key FROM findings
+                           WHERE resource_id = %s""",
+                        (resource_id,),
+                    ).fetchall()
 
-                for rule_key in old_fixes:
-                    collision = self.conn.execute(
-                        """SELECT id FROM simulator_fixes
-                            WHERE cloud_account_id = %s
-                              AND rule_key = %s
-                              AND resource_key = %s""",
-                        (account_id, rule_key, new_key),
-                    ).fetchone()
+                    for finding_id, rule_key in findings:
+                        new_fingerprint = finding_fingerprint(
+                            provider,
+                            external_ref,
+                            resource["type"],
+                            new_key,
+                            rule_key,
+                        )
+                        self.conn.execute(
+                            """UPDATE findings SET fingerprint = %s
+                               WHERE id = %s""",
+                            (new_fingerprint, finding_id),
+                        )
 
-                    if collision:
-                        raise ValueError("Simulator fix migration collision.")
+                    self.conn.execute(
+                        """UPDATE simulator_fixes
+                           SET resource_key = %s
+                           WHERE cloud_account_id = %s
+                             AND resource_key = %s""",
+                        (new_key, account_id, old_key),
+                    )
 
-                self.conn.execute(
-                    """UPDATE cloud_resources
-                          SET resource_key = %s
-                        WHERE id = %s""",
-                    (new_key, resource_id),
-                )
+                    migrated += 1
 
-                self.conn.execute(
-                    """UPDATE simulator_fixes
-                          SET resource_key = %s
-                        WHERE cloud_account_id = %s
-                          AND resource_key = %s""",
-                    (new_key, account_id, old_key),
-                )
+        return migrated
 
-        return len(migrations)
+
     def expire_accepted_risks(self, organization_id: str, account_id: str) -> int:
         """Accepted risks with a passed expiry date go back to OPEN (and are visible again)."""
         with self.conn.transaction():
@@ -326,7 +333,8 @@ class PgStore:
         )
 
     def apply_finding_changes(self, organization_id: str, account_id: str, scan_id: str,
-                              changes: list[FindingChange]) -> dict[str, int]:
+                              changes: list[FindingChange], evaluated_resource_ids: list[str],
+                              unchanged_resource_ids: list[str]) -> dict[str, int]:
         """Everything in ONE transaction: if anything fails, nothing is half-written.
 
         History and audit rows are written only when a row really changed state
@@ -407,4 +415,19 @@ class PgStore:
                                       "Re-scan: the issue is still present, so the fix was not verified.")
                         self._audit(organization_id, "finding.fix_not_verified", ch.finding_id, meta)
                     counts["touched"] += 1
+
+            # Same transaction as the findings: if anything above fails, these are NOT recorded,
+            # so the next incremental scan evaluates the resources again (no lost findings).
+            if evaluated_resource_ids:
+                self.conn.execute(
+                    "UPDATE cloud_resources SET evaluated_fingerprint = fingerprint WHERE id = ANY(%s)",
+                    (evaluated_resource_ids,),
+                )
+            if unchanged_resource_ids:
+                self.conn.execute(
+                    f"""UPDATE findings SET last_seen_at = {UTC_NOW}
+                         WHERE cloud_account_id = %s AND resource_id = ANY(%s)
+                           AND status <> 'RESOLVED'::"FindingStatus" """,
+                    (account_id, unchanged_resource_ids),
+                )
         return counts

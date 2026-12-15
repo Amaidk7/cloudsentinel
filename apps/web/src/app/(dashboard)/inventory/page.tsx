@@ -1,16 +1,16 @@
-﻿import { Suspense } from "react";
-import { io } from "next/cache";
 import Link from "next/link";
 import DemoBadge from "@/components/DemoBadge";
 import { prisma } from "@/lib/db";
 import { requirePageContext } from "@/lib/auth/context";
 import { RESOURCE_TYPES, resourceTypeLabel } from "@/lib/resource-types";
+import { io } from "next/cache";
 
 const PAGE_SIZE = 10;
 
 type Params = { q?: string; type?: string; page?: string };
 
 export default async function InventoryPage({ searchParams }: { searchParams: Promise<Params> }) {
+  await io();
   const ctx = await requirePageContext("inventory:read");
   const sp = await searchParams;
   const page = Math.max(1, Number.parseInt(sp.page ?? "1", 10) || 1);
@@ -125,7 +125,14 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
                           ))}
                         </div>
                       </td>
-                      <td className="px-5 py-4 text-muted">{fmt.format(r.lastSeenAt)}</td>
+                      <td className="px-5 py-4 text-muted">
+                        {fmt.format(r.lastSeenAt)}
+                        {r.missingSince && (
+                          <span className="ml-2 rounded border border-med/50 bg-med/10 px-1.5 py-0.5 text-xs font-medium text-med">
+                            No longer found
+                          </span>
+                        )}
+                      </td>
                     </tr>
                   );
                 })}
@@ -134,7 +141,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
           </div>
 
           <nav aria-label="Pagination" className="flex items-center justify-between text-sm">
-            <p className="text-muted">{total} resources Â· page {Math.min(page, pages)} of {pages}</p>
+            <p className="text-muted">{total} resources · page {Math.min(page, pages)} of {pages}</p>
             <div className="flex gap-2">
               {page > 1 && <Link href={link(page - 1)} className={pagerClass}>Previous</Link>}
               {page < pages && <Link href={link(page + 1)} className={pagerClass}>Next</Link>}
@@ -145,4 +152,3 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
     </div>
   );
 }
-

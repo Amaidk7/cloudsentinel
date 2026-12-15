@@ -19,11 +19,11 @@ export async function createDemoAccountAction() {
 
 export type ScanFormState = { error?: string };
 
-export async function startScanAction(accountId: string, _prev: ScanFormState, _formData: FormData): Promise<ScanFormState> {
+export async function startScanAction(accountId: string, mode: "FULL" | "INCREMENTAL", _prev: ScanFormState, _formData: FormData): Promise<ScanFormState> {
   const ctx = await requireContext();
   let scanId: string;
   try {
-    ({ scanId } = await startScan(ctx, accountId, {}));
+    ({ scanId } = await startScan(ctx, accountId, { scanMode: mode }));
   } catch (e) {
     if (e instanceof AppError) return { error: e.message };
     throw e;

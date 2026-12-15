@@ -19,3 +19,7 @@ apps/web/src/generated/
 .local-uploads/
 .DS_Store
 *.log
+
+# playwright
+apps/web/playwright-report/
+apps/web/test-results/

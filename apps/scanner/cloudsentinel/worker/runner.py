@@ -16,6 +16,28 @@ from .models import (
 
 InventoryLoader = Callable[[str, str], InventoryResult]
 
+# Account-level checks must never be skipped just because a resource fingerprint is unchanged.
+ALWAYS_EVALUATE_TYPES = {"AWS::Account"}
+
+
+def select_for_evaluation(resources: list[dict], evaluated: dict[tuple[str, str], str],
+                          incremental: bool) -> tuple[list[dict], list[dict]]:
+    """Split resources into (to_evaluate, unchanged).
+
+    FULL scans evaluate everything. INCREMENTAL scans skip a resource only if it was already
+    evaluated with exactly this configuration (same fingerprint).
+    """
+    if not incremental:
+        return list(resources), []
+    changed, unchanged = [], []
+    for r in resources:
+        same = evaluated.get((r["type"], r["key"])) == r["fingerprint"]
+        if same and r["type"] not in ALWAYS_EVALUATE_TYPES:
+            unchanged.append(r)
+        else:
+            changed.append(r)
+    return changed, unchanged
+
 
 def backoff_seconds(attempt: int, rand: Callable[[], float] = random.random) -> float:
     """Exponential backoff with jitter: ~2s, ~4s, ~8s ... capped at 30s."""
@@ -59,13 +81,28 @@ def run_scan(
             return RunResult("cancelled")
 
         inventory = inventory_loader(account.external_ref, job.region)
-        # Demo only: fixes people "applied" in the simulated cloud (see simulator_fixes.py).
-        store.migrate_simulator_resource_keys(
-            job.cloud_account_id,
-            account.provider,
-            account.external_ref,
-            inventory.resources,
+
+        migrate_resource_keys = getattr(
+            store, "migrate_simulator_resource_keys", None
         )
+
+        if migrate_resource_keys is not None:
+            migrated = migrate_resource_keys(
+                job.cloud_account_id,
+                "aws",
+                account.external_ref,
+                inventory.resources,
+            )
+
+            if migrated:
+                store.add_event(
+                    scan_id,
+                    "resource_keys_migrated",
+                    {"count": migrated},
+                )
+
+        # Demo only: fixes people "applied" in the simulated cloud (see simulator_fixes.py).
+        # Demo only: fixes people "applied" in the simulated cloud (see simulator_fixes.py).
         fixes = store.load_simulator_fixes(job.cloud_account_id)
         if fixes:
             inventory.resources = apply_fixes(inventory.resources, fixes)
@@ -77,14 +114,19 @@ def run_scan(
         if cancelled():
             return RunResult("cancelled")
 
+        # Read BEFORE saving: which configuration did we last finish evaluating for each resource?
+        evaluated_before = store.load_evaluated_fingerprints(job.cloud_account_id)
         saved = store.save_resources(job.organization_id, job.cloud_account_id, inventory.resources)
         store.set_progress(scan_id, 70)
         store.add_event(scan_id, "resources_saved", {"count": saved})
         if cancelled():
             return RunResult("cancelled")
 
+        to_evaluate, unchanged = select_for_evaluation(
+            inventory.resources, evaluated_before, incremental=(job.scan_mode == "INCREMENTAL")
+        )
         evaluations = evaluate_resources(
-            inventory.resources, provider="aws", account_id=account.external_ref
+            to_evaluate, provider="aws", account_id=account.external_ref
         )
         failing = [e for e in evaluations if e.result.outcome == FAIL]
         unknown = [e for e in evaluations if e.result.outcome == UNKNOWN]
@@ -97,6 +139,9 @@ def run_scan(
             "failing": len(failing),
             "unknown": len(unknown),
             "by_severity": by_severity,
+            "mode": job.scan_mode,
+            "evaluated_resources": len(to_evaluate),
+            "skipped_unchanged": len(unchanged),
         })
         if cancelled():
             return RunResult("cancelled")
@@ -109,9 +154,22 @@ def run_scan(
         existing = store.load_findings(job.organization_id, job.cloud_account_id)
         resource_ids = store.resource_ids(job.cloud_account_id)
         changes = plan_finding_changes(evaluations, existing, resource_ids)
+        evaluated_ids = [resource_ids[(r["type"], r["key"])] for r in to_evaluate if (r["type"], r["key"]) in resource_ids]
+        unchanged_ids = [resource_ids[(r["type"], r["key"])] for r in unchanged if (r["type"], r["key"]) in resource_ids]
+        # One transaction: finding changes + "these resources are now evaluated" + last_seen for skipped ones.
         summary_counts = store.apply_finding_changes(
-            job.organization_id, job.cloud_account_id, scan_id, changes
+            job.organization_id, job.cloud_account_id, scan_id, changes, evaluated_ids, unchanged_ids
         )
+
+        # Only a COMPLETE inventory (no failed service, at least one resource) can prove that
+        # something disappeared. A partial scan must never mark resources as missing.
+        if inventory.complete and inventory.resources:
+            missing = store.mark_missing_resources(
+                job.organization_id, job.cloud_account_id,
+                [(r["type"], r["key"]) for r in inventory.resources],
+            )
+            if missing["missing"]:
+                store.add_event(scan_id, "resources_missing", missing)
         store.set_progress(scan_id, 95)
         store.add_event(scan_id, "findings_updated", summary_counts)
 

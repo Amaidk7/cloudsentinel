@@ -1,13 +1,21 @@
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
-
+import { hashSync } from "bcryptjs";
 import { prisma } from "@/lib/db";
 import { verifyPassword } from "@/lib/auth/password";
 import { rateLimit } from "@/lib/rate-limit";
 import { loginSchema } from "@/lib/validation/schemas";
 
+// Never run in production with a missing or placeholder secret (it signs every session).
+if (process.env.NODE_ENV === "production") {
+  const secret = process.env.AUTH_SECRET ?? "";
+  if (secret.length < 32 || secret.startsWith("replace-with")) {
+    throw new Error("Set a strong, random AUTH_SECRET (at least 32 characters) before running in production.");
+  }
+}
+
 // Used so "unknown email" takes as long as "wrong password" (prevents user enumeration by timing).
-const DUMMY_HASH = "$2b$12$ziCjJmkmeKkoshIfyC2v8.MM9.2.ouUThUwulkq7Cwb/xgpZkVfKm";
+const DUMMY_HASH = hashSync("not-a-real-password", 12);
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   session: { strategy: "jwt", maxAge: 60 * 60 * 8 }, // 8 hours

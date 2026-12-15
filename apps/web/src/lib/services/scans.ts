@@ -8,6 +8,8 @@ import { assertCan } from "@/lib/services/guard";
 import { paginationSchema, startScanSchema } from "@/lib/validation/schemas";
 
 const ACTIVE = ["QUEUED", "RUNNING"] as const;
+/** A quick (incremental) scan is only trusted if a complete FULL scan succeeded recently. */
+export const FULL_SCAN_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 export async function startScan(ctx: AuthContext, accountId: string, input: unknown) {
   assertCan(ctx.role, "scans:run");
@@ -20,6 +22,20 @@ export async function startScan(ctx: AuthContext, accountId: string, input: unkn
   });
   if (!account) throw notFound("Cloud account not found.");
   if (account.mode !== "SIMULATED") throw invalid("Only simulated accounts can be scanned in this version.");
+
+  // Periodic full reconciliation: a quick scan needs a recent successful FULL scan as its baseline.
+  let mode: "FULL" | "INCREMENTAL" = data.scanMode;
+  let upgraded = false;
+  if (mode === "INCREMENTAL") {
+    const baseline = await prisma.scanJob.findFirst({
+      where: {
+        cloudAccountId: account.id, scanMode: "FULL", status: "SUCCEEDED",
+        finishedAt: { gte: new Date(Date.now() - FULL_SCAN_MAX_AGE_MS) },
+      },
+      select: { id: true },
+    });
+    if (!baseline) { mode = "FULL"; upgraded = true; }
+  }
 
   const scan = await prisma.$transaction(async (tx) => {
     // Serialize concurrent requests for the same account so two clicks cannot both pass the check.
@@ -34,7 +50,7 @@ export async function startScan(ctx: AuthContext, accountId: string, input: unkn
       data: {
         organizationId: ctx.organizationId,
         cloudAccountId: account.id,
-        scanMode: data.scanMode,
+        scanMode: mode,
         region: data.region,
         requestedById: ctx.userId,
       },
@@ -45,14 +61,14 @@ export async function startScan(ctx: AuthContext, accountId: string, input: unkn
       action: "scan.started",
       targetType: "scan_job",
       targetId: created.id,
-      metadata: { scanMode: data.scanMode, region: data.region },
+      metadata: { requestedMode: data.scanMode, scanMode: mode, region: data.region },
     });
     return created;
   });
 
   // After the transaction is committed, so the worker can always find the row.
   await enqueueScan(scan.id);
-  return { scanId: scan.id, status: scan.status };
+  return { scanId: scan.id, status: scan.status, scanMode: mode, upgraded };
 }
 
 export async function getScan(ctx: AuthContext, scanId: string) {
@@ -70,6 +86,7 @@ export async function getScan(ctx: AuthContext, scanId: string) {
     status: scan.status,
     progress: scan.progress,
     region: scan.region,
+    scanMode: scan.scanMode,
     attempts: scan.attempts,
     accountName: scan.cloudAccount.displayName,
     resourcesSeen: scan.resourcesSeen,
@@ -98,7 +115,7 @@ export async function listScans(ctx: AuthContext, query: unknown) {
   ]);
   return {
     items: rows.map((s) => ({
-      id: s.id, status: s.status, progress: s.progress, accountName: s.cloudAccount.displayName,
+      id: s.id, status: s.status, progress: s.progress, scanMode: s.scanMode, accountName: s.cloudAccount.displayName,
       resourcesSeen: s.resourcesSeen, createdAt: s.createdAt, finishedAt: s.finishedAt,
     })),
     page, pageSize, total,

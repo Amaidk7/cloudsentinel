@@ -5,6 +5,7 @@ import { signIn, signOut } from "@/auth";
 import { prisma } from "@/lib/db";
 import { writeAudit } from "@/lib/audit";
 import { hashPassword } from "@/lib/auth/password";
+import { rateLimit } from "@/lib/rate-limit";
 import { loginSchema, signupSchema } from "@/lib/validation/schemas";
 
 export type FormState = { error?: string };
@@ -36,6 +37,9 @@ export async function signupAction(_prev: FormState, formData: FormData): Promis
     return { error: `Please check: ${fields}. The password needs at least 10 characters.` };
   }
   const { name, orgName, email, password } = parsed.data;
+  if (!rateLimit(`signup:${email}`, 5, 60 * 60_000)) {
+    return { error: "Too many attempts. Please try again later." };
+  }
 
   if (await prisma.user.findUnique({ where: { email }, select: { id: true } })) {
     return { error: "An account with this email already exists." };

@@ -24,7 +24,7 @@ export async function listResources(ctx: AuthContext, accountId: string, query: 
       skip: (page - 1) * pageSize,
       take: pageSize,
       select: {
-        id: true, resourceType: true, resourceKey: true, region: true, tagsJson: true, lastSeenAt: true,
+        id: true, resourceType: true, resourceKey: true, region: true, tagsJson: true, lastSeenAt: true, missingSince: true,
       },
     }),
     prisma.cloudResource.count({ where }),
@@ -38,6 +38,7 @@ export async function listResources(ctx: AuthContext, accountId: string, query: 
       region: r.region,
       tags: r.tagsJson,
       lastSeenAt: r.lastSeenAt,
+      missing: r.missingSince !== null,
     })),
     page,
     pageSize,

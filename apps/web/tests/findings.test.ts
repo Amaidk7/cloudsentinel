@@ -143,3 +143,23 @@ describe.skipIf(!enabled)("findings service (database)", () => {
     expect(s.recentScans).toEqual([]);
   });
 });
+
+describe.skipIf(!enabled)("analytics (database)", () => {
+  it("builds a trend and top rules from real rows, scoped to the organization", async () => {
+    const dbPath = new URL(process.env.DATABASE_URL ?? "postgresql://x/none").pathname;
+    if (!dbPath.endsWith("_test")) throw new Error("Refusing to run: DATABASE_URL is not a *_test database.");
+    const { prisma } = await import("@/lib/db");
+    const { getAnalytics } = await import("@/lib/services/analytics");
+
+    const org = await prisma.organization.findFirstOrThrow({ where: { name: "OrgA" } });
+    const a = await getAnalytics({ userId: "u-x", organizationId: org.id, role: "VIEWER" });
+    expect(a.trend.dates).toHaveLength(30);
+    expect(a.trend.series.CRITICAL.at(-1)).toBe(1); // the one open critical finding of OrgA
+    expect(a.topRules.map((r) => r.ruleKey)).toEqual(["S3_PUBLIC_ACCESS_BLOCKED"]);
+
+    const other = await prisma.organization.findFirstOrThrow({ where: { name: "OrgB" } });
+    const b = await getAnalytics({ userId: "u-x", organizationId: other.id, role: "VIEWER" });
+    expect(b.topRules[0].count).toBe(1);
+    await prisma.$disconnect();
+  });
+});

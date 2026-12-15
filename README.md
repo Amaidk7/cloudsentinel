@@ -106,3 +106,43 @@ Restart the worker (`python -m cloudsentinel.worker`).
 
 Walk through: Findings -> open a finding -> **Assign** (analyst) -> **Start working** ->
 **Apply fix in demo cloud** + **I fixed this** (developer) -> **Re-scan to verify** -> Resolved.
+
+## Stage 8: audit log, quick scans, hardening
+
+1. Create the migration **without applying it**:
+   ```bash
+   cd apps/web
+   npx prisma migrate dev --create-only --name stage8_scan_modes_and_audit
+   ```
+2. Open the new `prisma/migrations/<date>_stage8_scan_modes_and_audit/migration.sql`, go to the very end and
+   paste the whole content of `prisma/sql/audit_append_only.sql`. Save.
+3. Apply it:  `npx prisma migrate dev`
+4. Re-create the test database so it gets the trigger too:
+   `npm run test:db:setup` (it runs `migrate deploy`).
+5. Replace `apps/web/next.config.ts` (it now adds security headers). Restart worker and web app.
+
+CI: `.github/workflows/ci.yml` runs all tests on every push. If your GitHub token cannot push workflow files,
+add the **workflow** scope to the token (or push this file via the GitHub website).
+
+## Stage 9: analytics, end-to-end tests, performance
+
+```bash
+cd apps/web
+npm install -D @playwright/test
+npx playwright install chromium
+```
+Add to `scripts` in `apps/web/package.json`:  `"e2e": "playwright test"`
+
+**Run the E2E tests** (needs: docker compose up, `npm run db:seed`, the worker running, test users seeded):
+```bash
+npm run e2e
+npx playwright show-report      # pretty report with screenshots/traces if something failed
+```
+
+**Benchmark** (synthetic data, no AWS):
+```bash
+cd apps/scanner
+python scripts/benchmark.py --mode engine --resources 1000                      # rules only, no database
+python scripts/benchmark.py --mode db --resources 1000 --workers 3              # full pipeline, uses TEST_DATABASE_URL
+```
+The result is saved to `docs/benchmarks/latest.md`.

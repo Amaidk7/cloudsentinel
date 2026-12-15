@@ -4,9 +4,9 @@ import Link from "next/link";
 import { useActionState } from "react";
 import { startScanAction, type ScanFormState } from "@/app/(dashboard)/cloud-accounts/actions";
 
-export default function StartScanButton({ accountId, label = "Start scan", compact = false }: { accountId: string; label?: string; compact?: boolean }) {
+export default function StartScanButton({ accountId, label = "Start scan", compact = false, mode = "FULL" }: { accountId: string; label?: string; compact?: boolean; mode?: "FULL" | "INCREMENTAL" }) {
   const [state, action, pending] = useActionState<ScanFormState, FormData>(
-    startScanAction.bind(null, accountId),
+    startScanAction.bind(null, accountId, mode),
     {},
   );
   return (

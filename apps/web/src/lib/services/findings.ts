@@ -140,7 +140,7 @@ export async function getDashboardSummary(ctx: AuthContext) {
       take: 4,
       include: { resource: { select: { resourceKey: true } } },
     }),
-    seeInventory ? prisma.cloudResource.count({ where: { organizationId: ctx.organizationId } }) : Promise.resolve(null),
+    seeInventory ? prisma.cloudResource.count({ where: { organizationId: ctx.organizationId, missingSince: null } }) : Promise.resolve(null),
     seeInventory
       ? prisma.scanJob.findMany({
           where: { organizationId: ctx.organizationId },

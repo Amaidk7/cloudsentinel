@@ -1,0 +1,12 @@
+# Weekly pull requests that update dependencies (supply-chain hygiene).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /apps/web
+    schedule: { interval: weekly }
+  - package-ecosystem: pip
+    directory: /apps/scanner
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }

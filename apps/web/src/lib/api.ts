@@ -1,5 +1,7 @@
 import { requireContext, type AuthContext } from "@/lib/auth/context";
+import { tooMany } from "@/lib/errors";
 import { assertSameOrigin, errorResponse } from "@/lib/http";
+import { rateLimit } from "@/lib/rate-limit";
 
 interface HandlerArgs {
   req: Request;
@@ -17,6 +19,8 @@ export function route(handler: (args: HandlerArgs) => Promise<Response>) {
     try {
       if (MUTATING.has(req.method)) assertSameOrigin(req);
       const ctx = await requireContext();
+      // 240 API calls per minute per person: protects expensive list/search endpoints.
+      if (!rateLimit(`api:${ctx.userId}`, 240, 60_000)) throw tooMany();
       const params = await routeCtx.params;
       return await handler({ req, ctx, params, requestId });
     } catch (err) {

@@ -111,7 +111,7 @@ class MotoAwsAdapter(CloudProviderAdapter):
         for page in ec2.get_paginator("describe_security_groups").paginate():
             for sg in page["SecurityGroups"]:
                 out.append(make_resource(
-                    rtype="AWS::EC2::SecurityGroup", key=sg["GroupId"], region=region,
+                    rtype="AWS::EC2::SecurityGroup", key=f"demo-sg:{region}:{sg['GroupName']}", region=region,
                     config={
                         "GroupName": sg["GroupName"],
                         "Description": sg.get("Description", ""),

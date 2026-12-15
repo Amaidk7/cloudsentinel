@@ -8,7 +8,7 @@ from cloudsentinel.worker.runner import backoff_seconds, run_scan
 class FakeStore:
     """In-memory stand-in for the database."""
 
-    def __init__(self, *, mode="SIMULATED", account_exists=True, cancel=False, attempts=0):
+    def __init__(self, *, mode="SIMULATED", account_exists=True, cancel=False, attempts=0, scan_mode="FULL"):
         self.status = "QUEUED"
         self.attempts = attempts
         self.progress = 0
@@ -18,6 +18,11 @@ class FakeStore:
         self.resources_seen = None
         self.findings = {}  # fingerprint -> ExistingFinding
         self.fixes = []
+        self.evaluated = {}  # (type, key) -> fingerprint we finished evaluating
+        self.missing_calls = []
+        self.fail_apply = False
+        self.last_apply = None
+        self.scan_mode = scan_mode
         self.history = []
         self._mode, self._account_exists, self._cancel = mode, account_exists, cancel
 
@@ -26,7 +31,7 @@ class FakeStore:
             return None
         self.status = "RUNNING"
         self.attempts += 1
-        return ScanJobRow(scan_id, "org1", "acc1", "us-east-1", "FULL", self.attempts)
+        return ScanJobRow(scan_id, "org1", "acc1", "us-east-1", self.scan_mode, self.attempts)
 
     def get_account(self, org, account_id):
         if not self._account_exists or org != "org1":
@@ -42,14 +47,15 @@ class FakeStore:
     def is_cancel_requested(self, scan_id):
         return self._cancel
 
+    def load_evaluated_fingerprints(self, account_id):
+        return dict(self.evaluated)
+
+    def mark_missing_resources(self, org, account_id, seen):
+        self.missing_calls.append(list(seen))
+        return {"missing": 0, "findings_resolved": 0}
+
     def load_simulator_fixes(self, account_id):
         return list(self.fixes)
-
-
-    def migrate_simulator_resource_keys(
-        self, account_id, provider, external_account_ref, resources
-    ):
-        return 0
 
     def expire_accepted_risks(self, org, account_id):
         return 0
@@ -60,7 +66,13 @@ class FakeStore:
     def load_findings(self, org, account_id):
         return dict(self.findings)
 
-    def apply_finding_changes(self, org, account_id, scan_id, changes):
+    def apply_finding_changes(self, org, account_id, scan_id, changes, evaluated_ids, unchanged_ids):
+        if self.fail_apply:
+            raise RuntimeError("database went away")  # nothing below is written (rolled back)
+        self.last_apply = (list(evaluated_ids), list(unchanged_ids))
+        for r in self.saved:
+            if f"res-{r['key']}" in evaluated_ids:
+                self.evaluated[(r["type"], r["key"])] = r["fingerprint"]
         counts = {"created": 0, "reopened": 0, "resolved": 0, "touched": 0}
         names = {"create": "created", "reopen": "reopened", "resolve": "resolved", "touch": "touched"}
         for c in changes:
@@ -199,3 +211,117 @@ def test_applied_simulator_fix_resolves_the_finding_on_rescan():
     run(s)
     assert s.history[-1] == ("f-0", "OPEN", "RESOLVED")
     assert [p for k, p in s.events if k == "findings_updated"][-1]["resolved"] == 1
+
+
+# ---------------------------------------------------------------------------
+# Stage 8: incremental scans, missing resources, failure recovery
+# ---------------------------------------------------------------------------
+from cloudsentinel.worker.runner import select_for_evaluation  # noqa: E402
+
+
+def inventory_of(*pairs, complete=True):
+    """pairs = (type, key, config)"""
+    inv = InventoryResult(resources=[
+        make_resource(rtype=t, key=k, region="us-east-1", config=c) for t, k, c in pairs])
+    if not complete:
+        inv.errors["rds"] = "RuntimeError"
+    return inv
+
+
+VOL = "AWS::EC2::Volume"
+ACCOUNT = "AWS::Account"
+
+
+def event(store, key):
+    return [p for k, p in store.events if k == key][-1]
+
+
+def test_select_for_evaluation_rules():
+    a = {"type": VOL, "key": "v1", "fingerprint": "f1"}
+    b = {"type": VOL, "key": "v2", "fingerprint": "f2-new"}
+    acct = {"type": ACCOUNT, "key": "acct", "fingerprint": "same"}
+    stored = {(VOL, "v1"): "f1", (VOL, "v2"): "f2-old", (ACCOUNT, "acct"): "same"}
+    assert select_for_evaluation([a, b, acct], stored, incremental=False) == ([a, b, acct], [])
+    changed, unchanged = select_for_evaluation([a, b, acct], stored, incremental=True)
+    assert changed == [b, acct] and unchanged == [a]  # account-level is never skipped
+    assert select_for_evaluation([a], {}, incremental=True) == ([a], [])  # never evaluated before
+
+
+def test_incremental_scan_skips_unchanged_resources():
+    s = FakeStore()
+    inv = inventory_of((VOL, "v1", {"Encrypted": False}), (VOL, "v2", {"Encrypted": True}))
+    run(s, lambda a, r: inv)  # full scan evaluates both
+    assert event(s, "rules_evaluated")["evaluated_resources"] == 2
+
+    s.status, s.scan_mode = "QUEUED", "INCREMENTAL"
+    run(s, lambda a, r: inv)
+    payload = event(s, "rules_evaluated")
+    assert payload["evaluated_resources"] == 0 and payload["skipped_unchanged"] == 2
+    assert len(s.last_apply[1]) == 2  # skipped ones still get their last_seen refreshed
+    assert len(s.findings) == 1 and s.history == [("f-0", None, "OPEN")]  # nothing duplicated
+
+
+def test_incremental_scan_reevaluates_a_changed_resource():
+    s = FakeStore()
+    run(s, lambda a, r: inventory_of((VOL, "v1", {"Encrypted": False}), (VOL, "v2", {"Encrypted": True})))
+    s.status, s.scan_mode = "QUEUED", "INCREMENTAL"
+    # v1 was fixed in the cloud -> its fingerprint changes
+    run(s, lambda a, r: inventory_of((VOL, "v1", {"Encrypted": True}), (VOL, "v2", {"Encrypted": True})))
+    assert event(s, "rules_evaluated")["evaluated_resources"] == 1
+    assert event(s, "findings_updated")["resolved"] == 1
+
+
+def test_account_level_rules_run_on_every_incremental_scan():
+    s = FakeStore()
+    inv = inventory_of((VOL, "v1", {"Encrypted": True}), (ACCOUNT, "acct", {"Trails": []}))
+    run(s, lambda a, r: inv)
+    s.status, s.scan_mode = "QUEUED", "INCREMENTAL"
+    run(s, lambda a, r: inv)
+    assert event(s, "rules_evaluated")["evaluated_resources"] == 1  # only the account entry
+    assert [p for k, p in s.events if k == "findings_updated"][-1]["touched"] == 1  # CloudTrail still failing
+
+
+def test_failed_write_does_not_hide_findings_from_the_next_incremental_scan():
+    s = FakeStore(scan_mode="INCREMENTAL")
+    inv = inventory_of((VOL, "v1", {"Encrypted": False}))
+    s.fail_apply = True
+    assert run(s, lambda a, r: inv).action == "retry"
+    assert s.evaluated == {} and s.findings == {}  # not recorded as evaluated
+
+    s.fail_apply = False
+    assert run(s, lambda a, r: inv).action == "done"
+    assert len(s.findings) == 1 and event(s, "rules_evaluated")["evaluated_resources"] == 1
+
+
+def test_partial_inventory_never_marks_resources_missing():
+    s = FakeStore()
+    run(s, lambda a, r: inventory_of((VOL, "v1", {"Encrypted": True}), complete=False))
+    assert s.status == "PARTIAL" and s.missing_calls == []
+
+
+def test_complete_inventory_checks_for_missing_resources_with_the_seen_keys():
+    s = FakeStore()
+    run(s, lambda a, r: inventory_of((VOL, "v1", {"Encrypted": True}), (VOL, "v2", {"Encrypted": True})))
+    assert s.missing_calls == [[(VOL, "v1"), (VOL, "v2")]]
+
+
+def test_empty_inventory_never_marks_everything_missing():
+    s = FakeStore()
+    run(s, lambda a, r: InventoryResult(resources=[]))
+    assert s.status == "SUCCEEDED" and s.missing_calls == []
+
+
+def test_transient_failure_then_success_creates_no_duplicates():
+    calls = {"n": 0}
+
+    def flaky(account_ref, region):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise ConnectionError("temporary network problem")
+        return good_inventory(account_ref, region)
+
+    s = FakeStore()
+    assert run(s, flaky).action == "retry" and s.status == "QUEUED"
+    assert run(s, flaky).action == "done" and s.status == "SUCCEEDED"
+    assert len(s.findings) == 1 and s.history == [("f-0", None, "OPEN")]
+    assert s.attempts == 2
