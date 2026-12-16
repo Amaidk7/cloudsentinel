@@ -10,7 +10,8 @@
     "db:seed": "prisma db seed",
     "test": "vitest run",
     "test:db:setup": "node scripts/setup-test-db.mjs",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "screenshots": "playwright test -c playwright.screenshots.config.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",

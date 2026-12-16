@@ -16,26 +16,12 @@
     },
     {
       "config": {
-        "Description": "synthetic: SSH from private range",
-        "GroupName": "demo-restricted-sg",
-        "IpPermissions": [
-          {
-            "FromPort": 22,
-            "IpProtocol": "tcp",
-            "IpRanges": [
-              {
-                "CidrIp": "10.0.0.0/8"
-              }
-            ],
-            "Ipv6Ranges": [],
-            "PrefixListIds": [],
-            "ToPort": 22,
-            "UserIdGroupPairs": []
-          }
-        ]
+        "Description": "default VPC security group",
+        "GroupName": "default",
+        "IpPermissions": []
       },
-      "fingerprint": "806c0f77b24acd2dac6827b66721e00e93cde7a550d899bee3a67b7fcedbaac3",
-      "key": "sg-12d410f9c390e39fb",
+      "fingerprint": "3998415ac04c321ef2b220bf65214ede1eea244a134437666a4d033b13b1e358",
+      "key": "demo-sg:us-east-1:default",
       "region": "us-east-1",
       "tags": {},
       "type": "AWS::EC2::SecurityGroup"
@@ -61,34 +47,36 @@
         ]
       },
       "fingerprint": "31fc7db49d8175b05c3416998811835d872f51699ae5174affd6f1c2dd891ea9",
-      "key": "sg-945ad41a5950fef61",
+      "key": "demo-sg:us-east-1:demo-open-sg",
       "region": "us-east-1",
       "tags": {},
       "type": "AWS::EC2::SecurityGroup"
     },
     {
       "config": {
-        "Description": "default VPC security group",
-        "GroupName": "default",
-        "IpPermissions": []
+        "Description": "synthetic: SSH from private range",
+        "GroupName": "demo-restricted-sg",
+        "IpPermissions": [
+          {
+            "FromPort": 22,
+            "IpProtocol": "tcp",
+            "IpRanges": [
+              {
+                "CidrIp": "10.0.0.0/8"
+              }
+            ],
+            "Ipv6Ranges": [],
+            "PrefixListIds": [],
+            "ToPort": 22,
+            "UserIdGroupPairs": []
+          }
+        ]
       },
-      "fingerprint": "3998415ac04c321ef2b220bf65214ede1eea244a134437666a4d033b13b1e358",
-      "key": "sg-edb67b41d11eb9e1a",
+      "fingerprint": "806c0f77b24acd2dac6827b66721e00e93cde7a550d899bee3a67b7fcedbaac3",
+      "key": "demo-sg:us-east-1:demo-restricted-sg",
       "region": "us-east-1",
       "tags": {},
       "type": "AWS::EC2::SecurityGroup"
-    },
-    {
-      "config": {
-        "Encrypted": false,
-        "Size": 8,
-        "VolumeType": "gp2"
-      },
-      "fingerprint": "342281538817d1381100623049ea19f484a24556b77c2acf0268872aa27eb8b8",
-      "key": "vol-75887914b8f8b87f0",
-      "region": "us-east-1",
-      "tags": {},
-      "type": "AWS::EC2::Volume"
     },
     {
       "config": {
@@ -97,7 +85,19 @@
         "VolumeType": "gp2"
       },
       "fingerprint": "9fcf2eed905432aa56b22832249929011452be246da7f4219bf8d12be1dba851",
-      "key": "vol-aae60a73f77d5ce76",
+      "key": "vol-3874d7aacfe327ac2",
+      "region": "us-east-1",
+      "tags": {},
+      "type": "AWS::EC2::Volume"
+    },
+    {
+      "config": {
+        "Encrypted": false,
+        "Size": 8,
+        "VolumeType": "gp2"
+      },
+      "fingerprint": "342281538817d1381100623049ea19f484a24556b77c2acf0268872aa27eb8b8",
+      "key": "vol-accccb9cc98c6c6df",
       "region": "us-east-1",
       "tags": {},
       "type": "AWS::EC2::Volume"
